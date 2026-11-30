@@ -24,6 +24,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 base64 = "0.22"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+# Same feature set the lock file already resolves through the updater (ring, no aws-lc).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+# `rustls-no-provider` panics at client build unless a process default exists; we install `ring`
+# (already in the lock) in `model_probe::ensure_crypto_provider`.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [target.'cfg(windows)'.dependencies]
 # Already in the lock file via tauri; used to rebuild the user's environment
