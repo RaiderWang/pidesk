@@ -68,6 +68,17 @@ When configuring a provider in the Model Manager, choose the appropriate **Auth 
   - Self-hosted / local runtimes: `http://localhost:11434/v1` (Ollama), `http://localhost:8000/v1` (vLLM)
   - Custom reverse proxies / gateways: `http://localhost:20128/v1`
 
+### 4a. Discovering Models from a Provider
+
+On a provider card in Manage Models, **Discover models** asks the provider which models it serves and lets you add them in bulk instead of typing each one. A new provider must be created (Add Provider → Confirm) before it can be probed; the button is disabled for the `gemini` protocol and while the provider has no Base URL.
+
+- **Request**: `GET {baseUrl}/models` (a base URL already ending in `/models` is used as is). Anthropic-protocol providers without a path use `/v1/models?limit=1000` and send `x-api-key` + `anthropic-version` in addition to `Authorization: Bearer`; the list is not paginated beyond 1000 entries. The `gemini` protocol is not supported.
+- **Why the backend**: the WebView's CSP (`connect-src 'self' ipc:`) and CORS block direct requests, so `src-tauri/src/model_probe/` (`probe_models`, reqwest + rustls/ring) performs the call and returns the raw body; `src/app/model-probe.js` parses it. reqwest is built with `rustls-no-provider`, so `model_probe` installs the `ring` provider itself before the first client is built (otherwise reqwest panics).
+- **Credentials**: the key is only sent in *API Key* auth mode (a provider set to `oauth` / `none` sends none, even if an `apiKey` is still in the file). A key that looks like an environment variable name (`FOO_BAR`) is resolved from the app's environment, otherwise it is used literally; `!command` keys are refused. Redirects are followed only within the same host and port (≤ 3) and never from HTTPS to HTTP (a plain `http://:80` → `https://:443` upgrade is allowed), and error messages never include the key or URL.
+- **Field mapping**: `id` is kept verbatim; name = `name` → `display_name` → `id`; context = first positive integer of `context_length` / `context_window` / `max_context_length` / `max_model_len` / `max_input_tokens` / `inputTokenLimit` / `top_provider.context_length`, default **200000**; max output = `max_output_tokens` / `max_completion_tokens` / `top_provider.max_completion_tokens` / `outputTokenLimit`, default 8192, never above the context; reasoning from `reasoning` / `supports_reasoning` / `thinking` / `capabilities.*` / `supported_parameters`; thinking levels only when the response lists them (`reasoning_efforts` and similar, restricted to `minimal…max`); vision from `architecture.input_modalities` / `modalities` / `architecture.modality` / `capabilities.vision`.
+- **Not sent**: provider-level custom `headers` from `models.yml` are not forwarded to the probe request.
+- **Adding**: picked models are merged into the provider in memory (by id, existing entries win; models already present are greyed out in the dialog). Nothing is written until you press **Save & Apply** in Manage Models. The probe uses the in-memory config, including edits not saved yet.
+
 ### 5. Runtime Model Reloading
 
 `omp` agent sessions load and cache model configurations upon startup:

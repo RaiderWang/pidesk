@@ -4,9 +4,11 @@
    Supports both visual form view and raw YAML editing.
    ═════════════════════════════════════════════════════════════════════ */
 
-const { Icon, YamlUtil, Modal } = window;
+const { Icon, YamlUtil, Modal, EditProviderModal, ModelProbeModal } = window;
 
 // OAuth provider knowledge lives in app/oauth-providers.js (window.OAuthProviders).
+// The provider dialog lives in model-provider-modal.jsx; the model probe
+// (model-probe-modal.jsx) is opened from the provider cards below.
 
 function ModelManagerModal({ open, onClose, onModelUpdated }) {
   const [tab, setTab]                     = React.useState("form"); // "form" | "yaml"
@@ -20,6 +22,9 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
   const [editingModel, setEditingModel]   = React.useState(null);
   const [editingProv, setEditingProv]     = React.useState(null);
   const [confirmDel, setConfirmDel]       = React.useState(null);
+  // Open "Discover models" dialog: a snapshot of the request taken when the card button was
+  // clicked ({ providerKey, baseUrl, apiKey, api, existingIds }), or null.
+  const [probing, setProbing]             = React.useState(null);
   // Fingerprint of the config as last loaded/saved: only a real change offers an agent restart.
   const savedFingerprint = React.useRef(null);
 
@@ -29,6 +34,7 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
   };
 
   const loadConfig = React.useCallback(async () => {
+    setProbing(null);
     if (!window.OMP_BRIDGE?.readModelsConfig) return;
     setLoading(true);
     try {
@@ -51,6 +57,7 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
       setEditingModel(null);
       setEditingProv(null);
       setConfirmDel(null);
+      setProbing(null);
       setSearch("");
       loadConfig();
     }
@@ -164,6 +171,39 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
     }
     setParsed(next);
     setEditingProv(null);
+  };
+
+  // "Discover models" (provider card). Commands in `apiKey` are never run, so say why
+  // nothing opens; the other blocked states leave the button disabled.
+  const openProbe = (pKey, prov) => {
+    const req = window.ModelProbe.requestFor(prov);
+    if (req.blocked === "commandKey") {
+      showToast(window.t("models.probe.commandKey"), "error");
+      return;
+    }
+    if (req.blocked) return;
+    setProbing({
+      providerKey: pKey,
+      baseUrl: req.baseUrl,
+      apiKey: req.apiKey,
+      api: req.api,
+      existingIds: new Set((Array.isArray(prov.models) ? prov.models : []).map(m => m?.id)),
+    });
+  };
+
+  // Adds the picked models to the in-memory config; nothing is on disk until Save & Apply.
+  const addProbedModels = (pKey, picked) => {
+    setProbing(null);
+    const next = JSON.parse(JSON.stringify(parsed));
+    const prov = next.providers[pKey];
+    if (!prov) return;
+    const existing = Array.isArray(prov.models) ? prov.models : [];
+    const merged = window.ModelProbe.mergeById(existing, picked);
+    const added = merged.length - existing.length;
+    if (added === 0) return;
+    prov.models = merged;
+    setParsed(next);
+    showToast(window.t("models.probe.added", { n: added, provider: pKey, save: window.t("models.save") }));
   };
 
   const deleteProviderItem = (pKey) => {
@@ -304,6 +344,13 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
                     return null;
                   }
 
+                  // requestFor tolerates hand-edited providers (apiKey: 123, baseUrl: null).
+                  const probeBlocked = window.ModelProbe.requestFor(prov).blocked;
+                  const probeOff = probeBlocked === "gemini" || probeBlocked === "noUrl";
+                  const probeTitle = probeBlocked === "gemini" ? window.t("models.probe.disabledGemini")
+                    : probeBlocked === "noUrl" ? window.t("models.probe.disabledNoUrl")
+                    : window.t("models.probe.hint");
+
                   return (
                     <div key={pKey} style={{
                       border: "1px solid var(--line)", borderRadius: 10, background: "var(--bg-surface)",
@@ -331,24 +378,34 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
                             ⚠️ shadows oauth
                           </span>
                         ) : null}
-                        <span className="mono" style={{ color: "var(--fg-4)", fontSize: "var(--d-text-xs)" }}>
+                        <span className="mono" title={prov.baseUrl || undefined}
+                          style={{ color: "var(--fg-4)", fontSize: "var(--d-text-xs)", flex: "1 1 120px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {prov.baseUrl || "—"}
                         </span>
 
-                        <div style={{ flex: 1 }} />
-
-                        <button className="btn ghost" style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px", gap: 4 }}
-                          onClick={() => setEditingModel({ providerKey: pKey, isNew: true, model: { id: "", name: "", contextWindow: 200000, maxTokens: 8192, reasoning: false, input: ["text"] } })}>
-                          <Icon name="plus" size={10} color="var(--accent)" /> {window.t ? window.t("models.addModel", null, "Add Model") : "Add Model"}
-                        </button>
-                        <button className="btn ghost" style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px" }}
-                          title="Edit provider" onClick={() => setEditingProv({ key: pKey, isNew: false, provider: { ...prov } })}>
-                          <Icon name="edit" size={11} color="var(--fg-3)" />
-                        </button>
-                        <button className="btn ghost" style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px" }}
-                          title="Delete provider" onClick={() => setConfirmDel({ type: "provider", providerKey: pKey })}>
-                          <Icon name="trash" size={11} color="var(--rose)" />
-                        </button>
+                        {/* The URL's 120px basis keeps this group on the row (wrap measures basis, not shrunk size); marginLeft keeps it right-aligned if it ever wraps. */}
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginLeft: "auto" }}>
+                          {/* The title sits on the wrapper: WebKit shows no tooltip on a disabled button. */}
+                          <span title={probeTitle} style={{ display: "inline-flex", alignItems: "center" }}>
+                            <button type="button" className="btn ghost"
+                              style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px", gap: 4, whiteSpace: "nowrap", ...(probeOff ? { opacity: 0.45, pointerEvents: "none" } : null) }}
+                              disabled={probeOff} onClick={() => openProbe(pKey, prov)}>
+                              <Icon name="refresh" size={10} color="var(--accent)" /> {window.t("models.probe.button")}
+                            </button>
+                          </span>
+                          <button type="button" className="btn ghost" style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px", gap: 4, whiteSpace: "nowrap" }}
+                            onClick={() => setEditingModel({ providerKey: pKey, isNew: true, model: { id: "", name: "", contextWindow: 200000, maxTokens: 8192, reasoning: false, input: ["text"] } })}>
+                            <Icon name="plus" size={10} color="var(--accent)" /> {window.t ? window.t("models.addModel", null, "Add Model") : "Add Model"}
+                          </button>
+                          <button type="button" className="btn ghost" style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px" }}
+                            title="Edit provider" onClick={() => setEditingProv({ key: pKey, isNew: false, provider: { ...prov } })}>
+                            <Icon name="edit" size={11} color="var(--fg-3)" />
+                          </button>
+                          <button type="button" className="btn ghost" style={{ height: 22, fontSize: "var(--d-text-xs)", padding: "0 6px" }}
+                            title="Delete provider" onClick={() => setConfirmDel({ type: "provider", providerKey: pKey })}>
+                            <Icon name="trash" size={11} color="var(--rose)" />
+                          </button>
+                        </div>
                       </div>
 
                       {/* Model Rows */}
@@ -453,6 +510,18 @@ function ModelManagerModal({ open, onClose, onModelUpdated }) {
           item={editingProv}
           onClose={() => setEditingProv(null)}
           onSave={saveProviderItem}
+        />
+      )}
+
+      {/* Discover models (opened from a provider card) */}
+      {probing && (
+        <ModelProbeModal
+          baseUrl={probing.baseUrl}
+          apiKey={probing.apiKey}
+          api={probing.api}
+          existingIds={probing.existingIds}
+          onAdd={(picked) => addProbedModels(probing.providerKey, picked)}
+          onClose={() => setProbing(null)}
         />
       )}
 
@@ -650,147 +719,6 @@ function EditModelModal({ item, pKeys, onClose, onSave }) {
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--d-text-xs)", color: "var(--fg-2)", cursor: "pointer", marginTop: 2 }}>
             <input type="checkbox" checked={vision} onChange={e => setVision(e.target.checked)} />
             Support vision / image input
-          </label>
-
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>
-            <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-            <button type="submit" className="btn accent">Confirm</button>
-          </div>
-        </form>
-      </div>
-    </Modal>
-  );
-}
-
-// ── Edit Provider Modal Helper ────────────────────────────────────────
-function EditProviderModal({ item, onClose, onSave }) {
-  const [key, setKey]         = React.useState(item.key || "");
-  const [baseUrl, setBaseUrl] = React.useState(item.provider?.baseUrl || "");
-  const [apiKey, setApiKey]   = React.useState(item.provider?.apiKey || "");
-  const initialAuth = item.provider?.auth
-    || (item.provider?.apiKey ? "apiKey" : (window.OAuthProviders.isOAuth(item.key) ? "oauth" : "apiKey"));
-  const [auth, setAuth]       = React.useState(initialAuth);
-  const [api, setApi]         = React.useState(item.provider?.api || "openai-completions");
-  const [err, setErr]         = React.useState("");
-
-  const isKnownOAuth = window.OAuthProviders.isOAuth(key);
-
-  const handleKeyChange = (val) => {
-    setKey(val);
-    const trimmed = val.trim().toLowerCase();
-    if (item.isNew && window.OAuthProviders.isOAuth(trimmed) && !apiKey.trim()) {
-      setAuth("oauth");
-      setBaseUrl("");
-    }
-  };
-
-  const handleAuthChange = (newAuth) => {
-    setAuth(newAuth);
-    if (newAuth === "oauth") {
-      setBaseUrl("");
-    }
-  };
-
-  const handleSubmit = (e) => {
-    e?.preventDefault();
-    if (!key.trim()) { setErr("Provider ID is required"); return; }
-    const provData = {
-      ...item.provider,
-      baseUrl: baseUrl.trim(),
-      api: api.trim() || "openai-completions",
-    };
-    if (auth === "oauth") {
-      provData.auth = "oauth";
-      delete provData.apiKey;
-    } else if (auth === "none") {
-      provData.auth = "none";
-      delete provData.apiKey;
-    } else {
-      provData.apiKey = apiKey.trim();
-      delete provData.auth;
-    }
-    onSave(key.trim(), provData, item.isNew, item.key);
-  };
-
-  const title = item.isNew
-    ? window.t("models.addProvider", null, "Add Provider")
-    : window.t("models.editProvider", null, "Edit Provider");
-
-  return (
-    <Modal layer="nested" size="sm" placement="center" onClose={onClose} ariaLabel={title} panelStyle={{ "--modal-w": "480px" }}>
-      <div className="modal-pad">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: "var(--d-text-md)" }}>
-          <Icon name="cpu" size={14} color="var(--accent)" />
-          {title}
-        </div>
-
-        {err && <div style={{ color: "var(--rose)", fontSize: "var(--d-text-xs)" }}>{err}</div>}
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--d-text-xs)", color: "var(--fg-3)" }}>
-            Provider ID (e.g. custom-proxy, cursor, anthropic):
-            <input className="bridge-input mono" value={key} onChange={e => handleKeyChange(e.target.value)} required placeholder="e.g. custom-proxy, cursor" />
-          </label>
-
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--d-text-xs)", color: "var(--fg-3)" }}>
-            Auth Mode:
-            <select
-              value={auth}
-              onChange={e => handleAuthChange(e.target.value)}
-              className="bridge-input mono"
-              style={{ height: 28, padding: "0 8px", background: "var(--bg-surface)", border: "1px solid var(--line)", borderRadius: 4, color: "var(--fg)" }}>
-              <option value="apiKey">API Key (Standard)</option>
-              <option value="oauth">OAuth (Use omp login credentials)</option>
-              <option value="none">None (Keyless / Local Proxy)</option>
-            </select>
-          </label>
-
-          {auth === "oauth" ? (
-            <div style={{ padding: "8px 10px", background: "color-mix(in oklab, var(--cyan) 10%, var(--bg-surface))", border: "1px solid color-mix(in oklab, var(--cyan) 30%, transparent)", borderRadius: 6, color: "var(--fg-2)", fontSize: "var(--d-text-xs)", lineHeight: 1.4 }}>
-              ℹ️ Using OAuth authentication. omp will automatically load session tokens from <span className="mono">~/.omp/agent/agent.db</span>. No API Key is needed.
-            </div>
-          ) : auth === "none" ? (
-            <div style={{ padding: "8px 10px", background: "var(--bg-surface)", border: "1px solid var(--line)", borderRadius: 6, color: "var(--fg-3)", fontSize: "var(--d-text-xs)", lineHeight: 1.4 }}>
-              ℹ️ No authentication headers will be sent (useful for local models or unauthenticated endpoints).
-            </div>
-          ) : (
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--d-text-xs)", color: "var(--fg-3)" }}>
-              API Key (optional):
-              <input type="password" className="bridge-input mono" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-..." />
-            </label>
-          )}
-
-          {isKnownOAuth && auth === "apiKey" && apiKey.trim() && (
-            <div style={{ padding: "8px 10px", background: "color-mix(in oklab, var(--amber) 15%, var(--bg-surface))", border: "1px solid var(--amber)", borderRadius: 6, color: "var(--amber)", fontSize: "var(--d-text-xs)", lineHeight: 1.4 }}>
-              ⚠️ <strong>{key.trim()}</strong> is a built-in OAuth provider in <span className="mono">omp</span>.
-              In omp, an API Key has higher priority and will shadow your OAuth login token in <span className="mono">agent.db</span>.
-              To use your login credentials instead, switch Auth Mode to <strong>OAuth</strong>.
-            </div>
-          )}
-
-          {isKnownOAuth && auth === "apiKey" && !apiKey.trim() && (
-            <div style={{ padding: "8px 10px", background: "color-mix(in oklab, var(--cyan) 10%, var(--bg-surface))", border: "1px solid var(--line)", borderRadius: 6, color: "var(--fg-3)", fontSize: "var(--d-text-xs)", lineHeight: 1.4 }}>
-              💡 <strong>{key.trim()}</strong> is a built-in OAuth provider in <span className="mono">omp</span>.
-              If you logged in with <span className="mono">omp login</span>, switch Auth Mode to <strong>OAuth</strong> to use those credentials.
-            </div>
-          )}
-
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--d-text-xs)", color: "var(--fg-3)" }}>
-            {auth === "oauth" ? "API Base URL (optional, leave blank for official endpoint):" : "API Base URL (e.g. http://localhost:20128/v1):"}
-            <input className="bridge-input mono" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={auth === "oauth" ? "Leave blank for official endpoint" : "http://..."} />
-          </label>
-
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--d-text-xs)", color: "var(--fg-3)" }}>
-            API Protocol:
-            <select
-              value={api}
-              onChange={e => setApi(e.target.value)}
-              className="bridge-input mono"
-              style={{ height: 28, padding: "0 8px", background: "var(--bg-surface)", border: "1px solid var(--line)", borderRadius: 4, color: "var(--fg)" }}>
-              <option value="openai-completions">openai-completions (OpenAI compatible)</option>
-              <option value="anthropic-messages">anthropic-messages (Anthropic Messages)</option>
-              <option value="gemini">gemini</option>
-            </select>
           </label>
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10 }}>

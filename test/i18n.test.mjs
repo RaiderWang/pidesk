@@ -495,3 +495,44 @@ describe('export keys', () => {
     setLocale('en');
   });
 });
+
+describe('model probe keys', () => {
+  const KEYS = [
+    'models.probe.button', 'models.probe.hint', 'models.probe.title',
+    'models.probe.disabledNoUrl', 'models.probe.disabledGemini', 'models.probe.commandKey',
+    'models.probe.needsDesktop', 'models.probe.loading', 'models.probe.retry', 'models.probe.fail',
+    'models.probe.error.empty', 'models.probe.error.not_json', 'models.probe.error.unrecognized',
+    'models.probe.empty', 'models.probe.search', 'models.probe.exists',
+    'models.probe.selectShown', 'models.probe.clearShown', 'models.probe.count',
+    'models.probe.noMatch', 'models.probe.allAdded', 'models.probe.defaultsNote', 'models.probe.close',
+    'models.probe.addAll', 'models.probe.addSelected', 'models.probe.added',
+  ];
+
+  it('every key exists in en and zh-CN, and zh-CN is actually translated', () => {
+    for (const key of KEYS) {
+      setLocale('en');
+      const en = t(key);
+      assert.notEqual(en, key, `en is missing ${key}`);
+      setLocale('zh-CN');
+      const zh = t(key);
+      assert.notEqual(zh, key, `zh-CN is missing ${key}`);
+      assert.notEqual(zh, en, `zh-CN ${key} is untranslated`);
+    }
+    setLocale('en');
+  });
+
+  it('substitutes placeholders in both locales', () => {
+    for (const locale of ['en', 'zh-CN']) {
+      setLocale(locale);
+      assert.match(t('models.probe.addAll', { n: 7 }), /7/);
+      assert.match(t('models.probe.addSelected', { n: 3 }), /3/);
+      const added = t('models.probe.added', { n: 4, provider: 'my-proxy', save: t('models.save') });
+      assert.ok(added.includes('4') && added.includes('my-proxy') && added.includes(t('models.save')), added);
+      assert.ok(!added.includes('{'), added);
+      assert.match(t('models.probe.fail', { error: 'HTTP 401' }), /HTTP 401/);
+      const count = t('models.probe.count', { total: 12, addable: 5 });
+      assert.ok(/12/.test(count) && /5/.test(count) && !count.includes('{'), count);
+    }
+    setLocale('en');
+  });
+});

@@ -63,6 +63,11 @@ describe('live/tauri-api.js — no Tauri runtime (demo mode)', () => {
     assert.equal(await api.deleteSavedSession('/a.jsonl'), undefined);
   });
 
+  it('probeModels throws (not undefined) so the probe dialog shows an error', async () => {
+    delete globalThis.window.__TAURI__;
+    await assert.rejects(api.probeModels({ baseUrl: 'http://x/v1' }), /desktop app/);
+  });
+
   it('startFilesWatch reports "unavailable" so the UI neither toasts nor polls', async () => {
     delete globalThis.window.__TAURI__;
     assert.deepEqual(await api.startFilesWatch('w', '/p'), { ok: false, unavailable: true });
@@ -159,6 +164,22 @@ describe('live/tauri-api.js — invoke wiring', () => {
     mockTauri(() => { throw 'Failed to watch directory'; });
     const asString = await silent(() => api.startFilesWatch('w', '/p'));
     assert.deepEqual(asString, { ok: false, error: 'Failed to watch directory' });
+  });
+
+  it('probeModels forwards the camelCase payload, defaults api, and returns the body', async () => {
+    mockTauri(() => '{"data":[]}');
+    const body = await api.probeModels({ baseUrl: 'http://x/v1', apiKey: 'K', api: 'anthropic-messages' });
+    assert.equal(body, '{"data":[]}');
+    await api.probeModels({ baseUrl: 'http://x/v1' });
+    assert.deepEqual(calls.map((c) => [c.name, c.args]), [
+      ['probe_models', { baseUrl: 'http://x/v1', apiKey: 'K', api: 'anthropic-messages' }],
+      ['probe_models', { baseUrl: 'http://x/v1', apiKey: '', api: 'openai-completions' }],
+    ]);
+  });
+
+  it('probeModels propagates backend errors to the caller', async () => {
+    mockTauri(() => { throw 'HTTP 401: nope'; });
+    await assert.rejects(api.probeModels({ baseUrl: 'http://x/v1' }), (e) => e === 'HTTP 401: nope');
   });
 
   it('getAppVersion returns the backend value and falls back on error', async () => {

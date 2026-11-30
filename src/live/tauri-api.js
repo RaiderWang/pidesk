@@ -63,6 +63,20 @@
       }
     },
 
+    /**
+     * Fetch the raw `GET {baseUrl}/models` body of a provider (done in Rust: the
+     * WebView's CSP/CORS cannot reach arbitrary gateways). Unlike the wrappers
+     * above this throws without a Tauri runtime, so the probe dialog shows an
+     * error instead of an empty list. `apiKey` is the provider's `apiKey` as
+     * written (literal or env-var name); pass "" when it does not apply.
+     */
+    async probeModels({ baseUrl, apiKey = "", api = "openai-completions" }) {
+      if (!window.__TAURI__) {
+        throw new Error(window.t("models.probe.needsDesktop", null, "Model probing needs the desktop app"));
+      }
+      return window.__TAURI__.core.invoke("probe_models", { baseUrl, apiKey, api });
+    },
+
     /** Open models.yml in the system default text editor. */
     async openModelsFile() {
       if (!window.__TAURI__) return;

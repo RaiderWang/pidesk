@@ -99,6 +99,7 @@ loadScript('app/oauth-providers.js');
 loadScript('app/compaction-events.js');
 loadScript('app/session-restart.js');
 loadScript('app/models-config-check.js');
+loadScript('app/model-probe.js');
 loadScript('app/updater.js');
 loadScript('app/appearance.js');
 
@@ -131,6 +132,10 @@ export const { parseModelsYaml, dumpModelsYaml, validateModelsYaml } = globalThi
 // design/models-schema-check.js, app/models-config-check.js namespace objects
 export const ModelsSchemaCheck = globalThis.ModelsSchemaCheck;
 export const ModelsConfigCheck = globalThis.ModelsConfigCheck;
+
+// app/model-probe.js and design/yaml-util.js namespace objects
+export const ModelProbe = globalThis.ModelProbe;
+export const YamlUtil = globalThis.YamlUtil;
 
 // i18n.js exports window.I18N and window.t
 export const { t, getLocale, setLocale } = globalThis.I18N;

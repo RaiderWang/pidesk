@@ -14,6 +14,7 @@ mod git_watcher;
 mod image_export;
 mod link_open;
 mod main_window;
+mod model_probe;
 mod models_config;
 mod models_diagnostics;
 mod quick_bar;
@@ -312,6 +313,7 @@ pub fn run() {
             models_config::open_models_file,
             models_config::open_models_folder,
             models_diagnostics::check_models_config,
+            model_probe::probe_models,
             copy_session_file,
             delete_saved_session,
             get_app_version,
