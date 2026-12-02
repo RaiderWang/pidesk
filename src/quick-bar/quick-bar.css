@@ -8,8 +8,10 @@
   width: 100%;
   /* No viewport-based max-height here: the window height is derived from
      this card's height (use-auto-height.jsx), so capping the card by the
-     window would deadlock growth. Height is bounded by `.qb-result`'s own
-     max-height and clamped in Rust. */
+     window would deadlock growth. A fixed px cap is safe; it must match
+     MAX_HEIGHT in quick_bar.rs. Past it, the scrollable `.qb-result`
+     shrinks so the input and hint bar are never clipped. */
+  max-height: 620px;
   box-sizing: border-box;
   border-radius: 14px;
   background: var(--bg-window);
@@ -28,11 +30,15 @@
 /* ── Input row ───────────────────────────────────────────────────────── */
 
 .qb-input-row {
+  /* Single-line content height (55px row incl. the 1px bottom border);
+     icon, button and first text line all centre on it. */
+  --qb-row-h: 54px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   padding: 0 16px 0 18px;
-  min-height: 55px;
+  min-height: var(--qb-row-h);
+  flex-shrink: 0;
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -40,21 +46,34 @@
   flex-shrink: 0;
   width: 20px;
   height: 20px;
+  margin-top: calc((var(--qb-row-h) - 20px) / 2);
   color: var(--accent);
   opacity: 0.8;
 }
 
 .qb-input {
+  display: block;
   flex: 1;
   min-width: 0;
   background: none;
   border: none;
   outline: none;
+  resize: none;
   font: inherit;
   font-size: calc(var(--d-text) + 2px);
   color: var(--fg);
   caret-color: var(--accent);
   line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-y: hidden; /* use-auto-grow.jsx switches to auto past max-height */
+  /* Centre the first line in the single-line row height. */
+  padding: max(0px, calc((var(--qb-row-h) - 1.5em) / 2)) 0;
+  /* Six lines of text; the only height cap (JS reads it back). */
+  max-height: calc(1.5em * 5 + var(--qb-row-h));
+}
+/* styles.css draws a global accent ring on textarea:focus-visible. */
+.qb-input:focus-visible {
+  outline: none;
 }
 .qb-input::placeholder {
   color: var(--fg-4);
@@ -64,6 +83,7 @@
 
 .qb-screen-btn {
   flex-shrink: 0;
+  margin-top: calc((var(--qb-row-h) - 28px) / 2);
   appearance: none;
   background: transparent;
   border: none;
@@ -108,6 +128,7 @@
 /* ── Thumbnail preview strip ─────────────────────────────────────────── */
 
 .qb-thumb-row {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -171,6 +192,10 @@
 /* Wrapper provides the positioning context for the copy button. */
 .qb-result-wrap {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0; /* lets the card's max-height squeeze `.qb-result` */
 }
 
 .qb-result {
@@ -226,16 +251,22 @@
 /* ── Hint bar ────────────────────────────────────────────────────────── */
 
 .qb-hint {
+  flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 6px 18px 7px;
   font-size: var(--d-text-xs);
   color: var(--fg-4);
   background: color-mix(in oklab, var(--bg-hover) 35%, transparent);
   border-top: 1px solid var(--line-soft);
   user-select: none;
+}
+
+.qb-hint-item {
+  white-space: nowrap;
 }
 
 .qb-hint kbd {

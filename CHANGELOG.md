@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Quick Bar input is multi-line**: the single-line field is now a textarea that grows with its content up to six lines and then scrolls (pasted multi-line text is kept as-is). `Shift+Enter` inserts a newline; sending to a new session moved from `Shift+Enter` to `Alt+Enter` (macOS `⌥+Enter`). The card is capped at 620 px (matching the window cap in `quick_bar.rs`); past that the scrollable result area shrinks, so the input and the hint bar are never clipped. The hint bar shows shorter key labels and no longer splits a shortcut across lines.
+
+### Fixed
+
+- **Quick Bar ignores Enter / Esc during IME composition**: confirming or cancelling a Chinese/Japanese candidate no longer sends the message, closes the bar or aborts a streaming reply. The input also no longer shows a stray accent focus ring.
+
 ## [0.5.1] - 2026-11-30
 
 ### Added

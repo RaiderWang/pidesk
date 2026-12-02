@@ -20,8 +20,10 @@ const GUTTER_PAD: f64 = GUTTER * 2.0;
 const MIN_HEIGHT: f64 = 56.0;
 /// Card height in its idle state (input row + hint bar).
 const IDLE_HEIGHT: f64 = 88.0;
-/// Maximum logical card height (input + expanded result area).
-const MAX_HEIGHT: f64 = 520.0;
+/// Maximum logical card height (multi-line input + result area + hint bar).
+/// Must match the `max-height` of `.qb-root` in `quick-bar/quick-bar.css`;
+/// the CSS cap shrinks the scrollable result area so nothing is clipped.
+const MAX_HEIGHT: f64 = 620.0;
 /// Vertical offset from top of screen (fraction of monitor height).
 const TOP_FRACTION: f64 = 0.22;
 
