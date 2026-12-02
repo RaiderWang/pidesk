@@ -86,10 +86,36 @@
   let _unsub = null;        // OMP_BRIDGE.onUpdate unsubscriber
   let _sawStreaming = false; // Must see isStreaming=true before auto-unsubscribe
   let _baselineLen = null;  // Message count before this turn's reply can exist
+  let _baselineError = null; // Newest assistant error before this turn (see quickbar-failure.js)
+  let _submitSeq = 0;       // Bumped per submit; stale async continuations bail out
   let _throttleTimer = null;
   let _lastEmitMs = 0;
   let _pendingSnap = null;  // Always holds the most recent snapshot
   const THROTTLE_MS = 60;   // ~16 fps
+
+  // Stop relaying without telling the Quick Bar anything. Used when a newer
+  // submit / an abort supersedes the relay: a late `done` from the old one
+  // would otherwise flip the *new* turn back to idle.
+  function _detach() {
+    if (_unsub) {
+      _unsub();
+      _unsub = null;
+    }
+    clearTimeout(_throttleTimer);
+    _throttleTimer = null;
+    _pendingSnap = null;
+    _sawStreaming = false;
+    _baselineLen = null;
+    _baselineError = null;
+  }
+
+  // End the current turn: tell the Quick Bar it is over and stop listening.
+  // Safe to call with no active relay (e.g. a failed start).
+  function _finish() {
+    emitTo("quick-bar", "quickbar://done", null).catch(() => {});
+    window.__TAURI__.core.invoke("set_tray_activity", { activity: "idle" }).catch(() => {});
+    _detach();
+  }
 
   function _emitSnap(snap) {
     _lastEmitMs = Date.now();
@@ -114,20 +140,24 @@
     // Only auto-unsubscribe after we've seen at least one streaming
     // snapshot — prevents premature teardown when _initFetch fires
     // notify() before the turn actually starts.
-    if (!snap.isStreaming && _sawStreaming && _unsub) {
-      emitTo("quick-bar", "quickbar://done", null);
-      _unsub();
-      _unsub = null;
-      _sawStreaming = false;
-      _baselineLen = null;
-    }
+    if (!snap.isStreaming && _sawStreaming && _unsub) _finish();
   }
 
   function _relay(snap) {
-    // First snapshot seen after subscribing: fixes the boundary between
-    // "old" messages and this turn's reply, before any new assistant
-    // message has been appended.
-    if (_baselineLen === null) _baselineLen = snap.messages?.length ?? 0;
+    if (_baselineLen === null) {
+      // First snapshot seen after subscribing: fixes the boundary between
+      // "old" messages and this turn's reply, before any new assistant
+      // message has been appended.
+      _baselineLen = snap.messages?.length ?? 0;
+      _baselineError = window.QuickBarFailure.lastAssistantError(snap.messages);
+    } else if (!_sawStreaming && window.QuickBarFailure.failedBeforeStream(snap, _baselineError)) {
+      // The turn failed before it ever streamed: no `done` would follow.
+      _finish();
+      return;
+    }
+    // Throttling can drop a short streaming window; remember it here so the
+    // final snapshot still ends the relay.
+    if (snap.isStreaming) _sawStreaming = true;
     _pendingSnap = snap;
     const now = Date.now();
     if (now - _lastEmitMs < THROTTLE_MS) {
@@ -147,7 +177,10 @@
     _sawStreaming = false;
     _baselineLen = null; // re-captured from the next snapshot
     const bridge = BRIDGE();
-    if (!bridge) return;
+    if (!bridge) {
+      _finish();
+      return;
+    }
     _unsub = bridge.onUpdate(_relay);
   }
 
@@ -157,23 +190,50 @@
     const { text, newSession, images } = ev.payload ?? {};
     if (!text && (!images || images.length === 0)) return;
     const bridge = BRIDGE();
-    if (!bridge) return;
+    if (!bridge) {
+      _finish();
+      return;
+    }
     const imgs = images ?? [];
+    // Async continuations below act only while this is still the latest
+    // submit; a newer one owns the relay and the Quick Bar's busy state.
+    const seq = ++_submitSeq;
+    const isCurrent = () => seq === _submitSeq;
+    // A relay left over from a turn the user walked away from must not end
+    // this one (switching tabs below notifies it with isStreaming=false).
+    _detach();
+
+    // `bridge.send` resolves false when the prompt never reached omp (omp
+    // not running, no session). No reply will come, so end the turn rather
+    // than wait for a `done` that never arrives — this also covers an
+    // `agentError` that already existed before the submit, which no later
+    // snapshot would announce. If the relay already ended the turn itself
+    // (`_unsub` cleared by `_finish`), don't announce `done` twice.
+    const sendPrompt = () => {
+      Promise.resolve(bridge.send(text, imgs))
+        .then((ok) => { if (ok === false && isCurrent() && _unsub) _finish(); })
+        .catch(() => { if (isCurrent()) _finish(); });
+      _startRelay();
+    };
 
     if (newSession) {
-      // Create a fresh tab, then send the prompt there.
+      // Create a fresh tab, then send the prompt there. If another submit
+      // arrived while the tab was opening, this prompt is superseded: sending
+      // it now would land in whichever tab happens to be active.
       bridge.openSession(null).then(() => {
-        bridge.send(text, imgs);
-        _startRelay();
-      });
+        if (isCurrent()) sendPrompt();
+        else console.warn("[quickbar] superseded new-session prompt dropped");
+      }).catch(() => { if (isCurrent()) _finish(); });
     } else {
       // Inject into the current active session.
-      bridge.send(text, imgs);
-      _startRelay();
+      sendPrompt();
     }
   });
 
   listen("quickbar://abort", () => {
+    // Aborted before the reply ever began: nothing more to relay, and a
+    // lingering subscription would surface stale frames later.
+    if (!_sawStreaming) _detach();
     BRIDGE()?.abort();
   });
 
