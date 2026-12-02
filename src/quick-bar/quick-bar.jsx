@@ -3,13 +3,15 @@
    Communication with the main window goes through Tauri events:
      quickbar://submit  → main window (text, newSession, images)
      quickbar://abort   → main window
-     quickbar://delta   ← main window { html, markdown } streaming snapshot
+     quickbar://delta   ← main window { html, markdown, thought, cwd } streaming snapshot;
+                          `thought` = one-line tail of the model's thinking,
+                          shown until reply text starts
      quickbar://done    ← main window (stream finished)
 */
 
 const { useState, useRef, useEffect, useCallback } = React;
 
-const EMPTY_RESULT = { html: "", markdown: "" };
+const EMPTY_RESULT = { html: "", markdown: "", thought: "" };
 
 // Same platform test as design/tweaks/shortcut-util.js; computed once.
 const QB_HINT_KEYS = window.QuickBarInput.hintKeys(
@@ -288,6 +290,10 @@ function QuickBarApp() {
   window.useAutoGrow(inputRef, text);
   const onResultScroll = window.useStickToBottom(resultRef, [result.html, streaming], result.html);
 
+  // No reply text yet but the model is thinking out loud: show that instead
+  // of the static "thinking…".
+  const showThought = streaming && !result.html && Boolean(result.thought);
+
   const placeholder = submitted
     ? (window.t?.("quickbar.placeholder.followup") ?? "Follow up…")
     : (screenMode === "auto"
@@ -376,12 +382,17 @@ function QuickBarApp() {
         )
       ),
       submitted && React.createElement("div", { className: "qb-result-wrap" },
-        React.createElement("div", {
-          ref: resultRef,
-          onScroll: onResultScroll,
-          className: "qb-result md-content selectable" + (streaming ? " qb-streaming" : ""),
-          dangerouslySetInnerHTML: result.html ? { __html: result.html } : undefined,
-        }, result.html ? undefined : (streaming ? (window.t?.("quickbar.thinking") ?? "thinking…") : "")),
+        // Sibling switch, not a child of `.qb-result`: that element's
+        // streaming caret (::after) and 40px copy-button padding would clash
+        // with the ticker.
+        showThought
+          ? React.createElement(window.ThoughtTicker, { text: result.thought })
+          : React.createElement("div", {
+              ref: resultRef,
+              onScroll: onResultScroll,
+              className: "qb-result md-content selectable" + (streaming ? " qb-streaming" : ""),
+              dangerouslySetInnerHTML: result.html ? { __html: result.html } : undefined,
+            }, result.html ? undefined : (streaming ? (window.t?.("quickbar.thinking") ?? "thinking…") : "")),
         result.markdown && React.createElement("button", {
           className: "qb-copy-btn",
           title: copied

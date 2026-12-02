@@ -10,8 +10,10 @@
 //   quickbar://appearance-request {}              — request current tweaks
 //
 // Events emitted (main → quick-bar):
-//   quickbar://delta   { html, markdown, cwd } — rendered + raw result so far;
-//                                          cwd resolves relative file links
+//   quickbar://delta   { html, markdown, thought, cwd } — rendered + raw result
+//                                          so far; thought = one-line tail of the
+//                                          model's thinking (shown until reply text
+//                                          starts); cwd resolves relative file links
 //   quickbar://done    null                — streaming finished
 //   quickbar://appearance { theme, accent, density, fontSize, monoChat }
 //                                          — pushed on tweakchange + request
@@ -23,63 +25,9 @@
   const { listen, emitTo } = window.__TAURI__.event;
   const BRIDGE = () => window.OMP_BRIDGE;
 
-  // ── Minimal snapshot projection ────────────────────────────────────────
-
-  // Render assistant markdown to HTML using the same `marked` (+
-  // highlight.js) pipeline the main chat view uses — wired in
-  // index.html's inline setup script, which loads before this file (see
-  // CLAUDE.md "Frontend load order"). This runs in the *main* window
-  // (quickbar-host.js is never loaded by quick-bar.html), so the Quick
-  // Bar overlay itself stays markdown-free and just receives ready-made
-  // HTML over `quickbar://delta`.
-  // Reads the global `window.marked` singleton rather than taking it as
-  // a parameter — this repo has no JS test runner (see CLAUDE.md), so
-  // this is exercised via manual QA of the Quick Bar overlay rather than
-  // an isolated unit test. The escaping fallback below is the piece that
-  // previously shipped as the only behaviour; it's kept so a missing/
-  // broken `marked` never breaks the overlay, only degrades it.
-  function renderMarkdown(text) {
-    if (!text) return "";
-    if (window.marked) {
-      try {
-        return window.marked.parse(text);
-      } catch (_) {
-        // fall through to the plain-text rendering below
-      }
-    }
-    return text
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br>");
-  }
-
-  // Extract the last assistant turn from the messages array.
-  // Returns { html, markdown } where `markdown` is the raw text blocks joined
-  // with "\n\n" and `html` is the same text rendered through renderMarkdown.
-  // `baselineLen` is the message count captured right before this turn's
-  // reply could appear — indices before it belong to *older* turns (either
-  // earlier history in the active session, or a previous Quick Bar prompt)
-  // and must never be projected, even transiently. Without this guard,
-  // `turn_start` flips isStreaming=true a beat before the new assistant
-  // message is appended, so a naive "last assistant message" scan would
-  // briefly surface the *previous* reply.
-  // This is the pure function tested via eval proof below.
-  function projectLastAssistant(messages, baselineLen = 0) {
-    const empty = { html: "", markdown: "" };
-    if (!messages || messages.length === 0) return empty;
-    for (let i = messages.length - 1; i >= baselineLen; i--) {
-      const m = messages[i];
-      if (m.kind !== "assistant" || m.notice) continue;
-      if (!m.blocks || m.blocks.length === 0) return empty;
-      const markdown = m.blocks
-        .filter(b => b.type === "text")
-        .map(b => b.text ?? "")
-        .join("\n\n");
-      return { html: renderMarkdown(markdown), markdown };
-    }
-    return empty;
-  }
+  // Projection (messages -> { html, markdown, thought }) lives in
+  // app/quickbar-projection.js so it stays unit-testable without Tauri.
+  const { projectLastAssistant } = window.QuickBarProjection;
 
   // ── Throttled relay ────────────────────────────────────────────────────
 
@@ -279,5 +227,4 @@
     }, 0);
   });
 
-  window.QuickBarHost = { projectLastAssistant, renderMarkdown };
 })();
