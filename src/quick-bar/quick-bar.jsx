@@ -11,6 +11,11 @@ const { useState, useRef, useEffect, useCallback } = React;
 
 const EMPTY_RESULT = { html: "", markdown: "" };
 
+// Same platform test as design/tweaks/shortcut-util.js; computed once.
+const QB_HINT_KEYS = window.QuickBarInput.hintKeys(
+  /Mac|iPod|iPhone|iPad/i.test(navigator.platform || ""),
+);
+
 function QuickBarApp() {
   const [text, setText] = useState("");
   const [result, setResult] = useState(EMPTY_RESULT);
@@ -195,6 +200,9 @@ function QuickBarApp() {
   }, [screenMode]);
 
   const handleKeyDown = useCallback((e) => {
+    // Enter / Esc belong to the IME while a composition is active.
+    if (window.QuickBarInput.isComposingEvent(e)) return;
+
     if (e.key === "Escape") {
       if (streaming) {
         handleAbort();
@@ -220,31 +228,32 @@ function QuickBarApp() {
       return;
     }
 
-    // Ctrl+Enter → escalate to full PiDesk (show main, hide bar)
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      if (window.__TAURI__) {
-        window.__TAURI__.event.emitTo("main", "quickbar://escalate", { text: text.trim() });
-        window.__TAURI__.core.invoke("hide_quick_bar").catch(() => {});
-      }
-      return;
-    }
-
-    // Shift+Enter → send to a new session
-    if (e.key === "Enter" && e.shiftKey) {
-      e.preventDefault();
-      handleSubmit({ newSession: true });
-      return;
-    }
-
-    // Enter → send to current session
-    if (e.key === "Enter") {
-      e.preventDefault();
-      handleSubmit();
+    switch (window.QuickBarInput.classifyKey(e)) {
+      // Ctrl/Cmd+Enter → escalate to full PiDesk (show main, hide bar)
+      case "escalate":
+        e.preventDefault();
+        if (window.__TAURI__) {
+          window.__TAURI__.event.emitTo("main", "quickbar://escalate", { text: text.trim() });
+          window.__TAURI__.core.invoke("hide_quick_bar").catch(() => {});
+        }
+        return;
+      // Alt+Enter → send to a new session
+      case "newSession":
+        e.preventDefault();
+        handleSubmit({ newSession: true });
+        return;
+      // Enter → send to current session
+      case "send":
+        e.preventDefault();
+        handleSubmit();
+        return;
+      // Shift+Enter (newline) and everything else: native textarea behaviour.
+      default:
     }
   }, [text, streaming, screenMode, screenshotShortcut, handleSubmit, handleAbort, triggerRegionCapture]);
 
   window.useAutoHeight();
+  window.useAutoGrow(inputRef, text);
   const onResultScroll = window.useStickToBottom(resultRef, [result.html, streaming], result.html);
 
   const placeholder = submitted
@@ -257,6 +266,14 @@ function QuickBarApp() {
     ? window.ShortcutUtil.formatDisplayShortcut(screenshotShortcut)
     : screenshotShortcut;
 
+  const hintItems = [
+    ["send", QB_HINT_KEYS.send, window.t?.("quickbar.hint.send") ?? "send"],
+    ["newline", QB_HINT_KEYS.newline, window.t?.("quickbar.hint.newline") ?? "newline"],
+    ["newSession", QB_HINT_KEYS.newSession, window.t?.("quickbar.hint.newSession") ?? "new session"],
+    ["region", displayScreenshotKey, window.t?.("quickbar.hint.region") ?? "region capture"],
+    ["escalate", QB_HINT_KEYS.escalate, window.t?.("quickbar.hint.escalate") ?? "open in PiDesk"],
+  ];
+
   return (
     React.createElement("div", { className: "qb-root" },
       React.createElement("div", { className: "qb-input-row" },
@@ -267,10 +284,10 @@ function QuickBarApp() {
           React.createElement("circle", { cx: "9", cy: "9", r: "6" }),
           React.createElement("line", { x1: "13.5", y1: "13.5", x2: "17", y2: "17" })
         ),
-        React.createElement("input", {
+        React.createElement("textarea", {
           ref: inputRef,
           className: "qb-input",
-          type: "text",
+          rows: 1,
           placeholder,
           value: text,
           onChange: (e) => setText(e.target.value),
@@ -358,19 +375,10 @@ function QuickBarApp() {
         )
       ),
       !streaming && React.createElement("div", { className: "qb-hint" },
-        React.createElement("span", null,
-          React.createElement("kbd", null, "Enter"), " ",
-          window.t?.("quickbar.hint.send") ?? "send",
-          "  ",
-          React.createElement("kbd", null, displayScreenshotKey), " ",
-          window.t?.("quickbar.hint.region") ?? "region capture",
-          "  ",
-          React.createElement("kbd", null, "Shift+Enter"), " ",
-          window.t?.("quickbar.hint.newSession") ?? "new session",
-        ),
-        React.createElement("span", null,
-          React.createElement("kbd", null, "Ctrl+Enter"), " ",
-          window.t?.("quickbar.hint.escalate") ?? "open in PiDesk",
+        hintItems.map(([id, keys, label]) =>
+          React.createElement("span", { key: id, className: "qb-hint-item" },
+            React.createElement("kbd", null, keys), " ", label
+          )
         )
       )
     )
