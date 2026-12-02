@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-02
+
 ### Changed
 
 - **Quick Bar shows what the model is thinking while it waits**: the result area now shows the newest line of the model's reasoning, in a muted colour after a fixed "thinking…" label, as a single scrolling line that follows the latest words, so a long think no longer looks like a hang (and is not mistaken for the reply). It disappears as soon as the reply text starts, and the static "thinking…" is still used when the model produces no visible reasoning.
