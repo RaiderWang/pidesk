@@ -325,26 +325,33 @@
   }
 
   // ── Send a command to the active session's omp ────────────────────────────
+  // Resolves `true` once the command was handed to omp (or queued for the
+  // starting process) and `false` when it was dropped / failed, so callers
+  // that wait on a reply (Quick Bar) can give up instead of hanging. Most
+  // callers ignore the result.
   function _send(cmd) {
-    if (!window.__TAURI__ || !rt.conn.activeSessionId) return;
+    if (!window.__TAURI__ || !rt.conn.activeSessionId) return Promise.resolve(false);
     // The process isn't there yet: hold the command rather than lose it.
     if (rt.conn.agentStarting && window.AgentStartupWait) {
       if (!window.AgentStartupWait.enqueue(_startQueues, rt.conn.activeSessionId, cmd)) {
         console.warn("[live] startup queue full; dropping", cmd?.type);
+        return Promise.resolve(false);
       }
-      return;
+      return Promise.resolve(true);
     }
-    window.__TAURI__.core
+    return window.__TAURI__.core
       .invoke("send_command", { sessionId: rt.conn.activeSessionId, json: JSON.stringify(cmd) })
+      .then(() => true)
       .catch(e => {
         console.error("[live] send error:", e);
         const errMsg = (e && typeof e === "string") ? e : (e?.message || String(e));
         // Grace-period start in progress: not a failure (the wait owns the outcome).
-        if (errMsg === "agent is starting") return;
+        if (errMsg === "agent is starting") return true;
         if (errMsg && !state.agentError) {
           state.agentError = errMsg;
           notify();
         }
+        return false;
       });
   }
 
@@ -385,7 +392,7 @@
       state.messages = [...state.messages, userMsg];
       if (text) _updateTabTitleIfDefault(text);
       notify();
-      _send({ type: "prompt", message: text, images: images ?? [] });
+      return _send({ type: "prompt", message: text, images: images ?? [] });
     },
     abort() {
       _send({ type: "abort" });

@@ -31,6 +31,9 @@ function QuickBarApp() {
   });
   const inputRef = useRef(null);
   const resultRef = useRef(null);
+  // Mirrors `submitted` synchronously so late relay events from a turn the
+  // user already dismissed (hotkey hide / escalate) can be ignored.
+  const submittedRef = useRef(false);
 
   const triggerRegionCapture = useCallback(() => {
     if (window.__TAURI__) {
@@ -47,6 +50,7 @@ function QuickBarApp() {
     window.__TAURI__.event.listen("quickbar://show", () => {
       setText("");
       setResult(EMPTY_RESULT);
+      submittedRef.current = false;
       setStreaming(false);
       setSubmitted(false);
       setCopied(false);
@@ -75,13 +79,21 @@ function QuickBarApp() {
     const unsubs = [];
 
     listen("quickbar://delta", (ev) => {
+      // Late frame from a turn dismissed before this card was re-shown.
+      if (!submittedRef.current) return;
       setResult(ev.payload ?? EMPTY_RESULT);
       window.LinkHandler?.setCwd(ev.payload?.cwd);
       setStreaming(true);
     }).then(u => unsubs.push(u));
 
     listen("quickbar://done", () => {
+      if (!submittedRef.current) return;
       setStreaming(false);
+      // Idle first, so the refocus below can never meet a stale busy flag.
+      window.reportQuickBarBusy(false);
+      // Finished = idle. If the bar stayed open but unfocused while busy,
+      // take focus back so an outside click / Esc can close it again.
+      window.__TAURI__.core.invoke("refocus_quick_bar").catch(() => {});
       setTimeout(() => inputRef.current?.focus(), 50);
     }).then(u => unsubs.push(u));
 
@@ -136,6 +148,9 @@ function QuickBarApp() {
     if (!trimmed && !hasThumb && !isAuto) return;
     if (!window.__TAURI__ || capturing) return;
 
+    // Busy before any await so an immediate click outside keeps the bar open.
+    submittedRef.current = true;
+    window.reportQuickBarBusy(true);
     setSubmitted(true);
     setResult(EMPTY_RESULT);
     setCopied(false);
@@ -165,6 +180,16 @@ function QuickBarApp() {
       setScreenMode("off");
     }
 
+    // Auto-capture failed and there is no text: nothing to send, and the
+    // host would never answer with `done`.
+    if (!trimmed && images.length === 0) {
+      submittedRef.current = false;
+      setStreaming(false);
+      setSubmitted(false);
+      window.reportQuickBarBusy(false);
+      return;
+    }
+
     window.__TAURI__.event.emitTo("main", "quickbar://submit", {
       text: trimmed,
       newSession: opts?.newSession ?? false,
@@ -177,6 +202,7 @@ function QuickBarApp() {
       window.__TAURI__.event.emitTo("main", "quickbar://abort", {});
     }
     setStreaming(false);
+    window.reportQuickBarBusy(false);
   }, []);
 
   const handleCopy = useCallback(() => {
@@ -233,6 +259,11 @@ function QuickBarApp() {
       case "escalate":
         e.preventDefault();
         if (window.__TAURI__) {
+          // The turn keeps running in the main window; drop this card's
+          // view of it so a later re-show starts idle.
+          submittedRef.current = false;
+          setStreaming(false);
+          setSubmitted(false);
           window.__TAURI__.event.emitTo("main", "quickbar://escalate", { text: text.trim() });
           window.__TAURI__.core.invoke("hide_quick_bar").catch(() => {});
         }
@@ -253,6 +284,7 @@ function QuickBarApp() {
   }, [text, streaming, screenMode, screenshotShortcut, handleSubmit, handleAbort, triggerRegionCapture]);
 
   window.useAutoHeight();
+  window.useBusyReport(streaming || capturing);
   window.useAutoGrow(inputRef, text);
   const onResultScroll = window.useStickToBottom(resultRef, [result.html, streaming], result.html);
 

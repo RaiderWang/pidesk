@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Quick Bar stays open while a reply is being generated**: clicking elsewhere no longer hides it during thinking/streaming, so you can keep working in another app and come back to the answer. When idle it still closes on an outside click. `Esc` (abort / close) and the global shortcut / tray toggle work as before. A turn that fails before it starts (omp not running, prompt error, failed new-session tab, auto-screenshot with nothing to send) now ends cleanly instead of leaving the bar stuck on "thinking…", and when a reply finishes while the bar is open but unfocused, it takes focus back so it counts as idle again (an outside click or `Esc` closes it).
 - **Quick Bar input is multi-line**: the single-line field is now a textarea that grows with its content up to six lines and then scrolls (pasted multi-line text is kept as-is). `Shift+Enter` inserts a newline; sending to a new session moved from `Shift+Enter` to `Alt+Enter` (macOS `⌥+Enter`). The card is capped at 620 px (matching the window cap in `quick_bar.rs`); past that the scrollable result area shrinks, so the input and the hint bar are never clipped. The hint bar shows shorter key labels and no longer splits a shortcut across lines.
 
 ### Fixed

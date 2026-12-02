@@ -2,7 +2,9 @@
 //! hotkey. The window is lazily created on first toggle and reused
 //! across subsequent show/hide cycles.
 
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 /// Quick Bar window label — must match the capability file.
 const LABEL: &str = "quick-bar";
@@ -57,6 +59,51 @@ pub const fn window_size(content_h: f64) -> (f64, f64) {
     )
 }
 
+/// Whether losing focus should auto-hide the Quick Bar. A busy bar (reply
+/// streaming / thinking) stays open so the user can work elsewhere meanwhile.
+#[must_use]
+pub const fn should_hide_on_blur(busy: bool) -> bool {
+    !busy
+}
+
+/// Whether a finished turn should pull the Quick Bar back to the foreground:
+/// only a visible window that lost focus while busy. A finished turn is idle,
+/// so the next outside click (or `Esc`) must be able to close it again — an
+/// unfocused window would never see another blur.
+#[must_use]
+pub const fn should_refocus_on_idle(visible: bool, focused: bool) -> bool {
+    visible && !focused
+}
+
+// ── Busy state ──────────────────────────────────────────────────────────
+
+/// Whether the Quick Bar is mid-turn, as reported by its webview via
+/// [`set_quick_bar_busy`]. Read on focus loss to decide about auto-hide.
+#[derive(Default)]
+pub struct QuickBarState {
+    busy: AtomicBool,
+}
+
+/// Update the busy flag; a missing state (never managed) is ignored.
+fn store_busy(app: &AppHandle, busy: bool) {
+    if let Some(state) = app.try_state::<QuickBarState>() {
+        state.busy.store(busy, Ordering::Relaxed);
+    }
+}
+
+/// Read the busy flag; a missing state counts as idle.
+fn load_busy(app: &AppHandle) -> bool {
+    app.try_state::<QuickBarState>()
+        .is_some_and(|state| state.busy.load(Ordering::Relaxed))
+}
+
+/// Hide the window and clear the busy flag, so a later `show()` that does not
+/// go through [`toggle_quick_bar`] (e.g. region-capture restore) starts idle.
+fn hide_and_reset(app: &AppHandle, win: &tauri::WebviewWindow) -> Result<(), String> {
+    store_busy(app, false);
+    win.hide().map_err(|e| e.to_string())
+}
+
 // ── Window management ───────────────────────────────────────────────────
 
 /// Get the existing Quick Bar window, or lazily create one.
@@ -81,11 +128,14 @@ fn get_or_create(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         .build()
         .map_err(|e| format!("failed to create quick-bar window: {e}"))?;
 
-    // Auto-hide when the window loses focus.
+    // Auto-hide when the window loses focus, unless a turn is in flight.
     let win_clone = win.clone();
+    let app_handle = app.clone();
     win.on_window_event(move |event| {
-        if matches!(event, tauri::WindowEvent::Focused(false)) {
-            let _ = win_clone.hide();
+        if matches!(event, tauri::WindowEvent::Focused(false))
+            && should_hide_on_blur(load_busy(&app_handle))
+        {
+            let _ = hide_and_reset(&app_handle, &win_clone);
         }
     });
 
@@ -137,8 +187,9 @@ pub fn toggle_quick_bar(app: AppHandle) -> Result<(), String> {
     let win = get_or_create(&app)?;
     let visible = win.is_visible().unwrap_or(false);
     if visible {
-        win.hide().map_err(|e| e.to_string())
+        hide_and_reset(&app, &win)
     } else {
+        store_busy(&app, false);
         // Reset to minimum height each time it appears. Sizing/reposition
         // are cosmetic best-effort steps — if either fails (e.g. a
         // transient monitor/size query right after creation) we still
@@ -163,9 +214,32 @@ pub fn toggle_quick_bar(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn hide_quick_bar(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(LABEL) {
-        win.hide().map_err(|e| e.to_string())?;
+        hide_and_reset(&app, &win)?;
     }
     Ok(())
+}
+
+/// Called when a turn finishes: if the bar stayed open but unfocused while it
+/// was busy, bring it back to the foreground so it behaves like an idle bar
+/// (outside click and `Esc` close it). No-op if hidden or already focused.
+#[tauri::command]
+pub fn refocus_quick_bar(app: AppHandle) -> Result<(), String> {
+    let Some(win) = app.get_webview_window(LABEL) else {
+        return Ok(());
+    };
+    let visible = win.is_visible().unwrap_or(false);
+    let focused = win.is_focused().unwrap_or(false);
+    if should_refocus_on_idle(visible, focused) {
+        win.set_focus().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Report whether the Quick Bar is mid-turn (streaming / thinking). While
+/// busy, losing focus does not auto-hide the window.
+#[tauri::command]
+pub fn set_quick_bar_busy(state: State<'_, QuickBarState>, busy: bool) {
+    state.busy.store(busy, Ordering::Relaxed);
 }
 
 /// Resize the Quick Bar's height (e.g. when the result area expands).
@@ -187,6 +261,26 @@ pub fn set_quick_bar_height(app: AppHandle, height: f64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blur_hides_only_when_idle() {
+        assert!(should_hide_on_blur(false));
+        assert!(!should_hide_on_blur(true));
+    }
+
+    #[test]
+    fn refocus_only_when_visible_and_unfocused() {
+        assert!(should_refocus_on_idle(true, false));
+        assert!(!should_refocus_on_idle(true, true));
+        assert!(!should_refocus_on_idle(false, false));
+        assert!(!should_refocus_on_idle(false, true));
+    }
+
+    #[test]
+    fn busy_flag_defaults_to_idle() {
+        let state = QuickBarState::default();
+        assert!(!state.busy.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn position_centers_horizontally() {

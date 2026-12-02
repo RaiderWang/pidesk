@@ -294,6 +294,7 @@ pub fn run() {
         .manage(GitWatcherState::new())
         .manage(FileWatcherState::new())
         .manage(screenshot::ScreenshotState::default())
+        .manage(quick_bar::QuickBarState::default())
         .invoke_handler(tauri::generate_handler![
             send_command,
             start_session,
@@ -324,6 +325,8 @@ pub fn run() {
             quick_bar::toggle_quick_bar,
             quick_bar::hide_quick_bar,
             quick_bar::set_quick_bar_height,
+            quick_bar::set_quick_bar_busy,
+            quick_bar::refocus_quick_bar,
             tray::set_tray_activity,
             shortcut::get_shortcuts,
             shortcut::set_shortcut,
