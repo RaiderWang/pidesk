@@ -3,7 +3,9 @@
 # Flow:
 #   1. Tag push  →  builds native installer on Windows, macOS (arm64 + x64), Linux
 #   2. Uploads artefacts to a draft GitHub Release
-#   3. You review the draft, then publish manually
+#   3. Computes SHA-256 checksums and uploads checksums.txt
+#   4. Publishes the GitHub Release once all builds and checksums succeed
+#   5. Updates Homebrew Cask and notifies the landing page to sync latest.json
 #
 # Platforms produced:
 #   Windows   →  .msi + .exe (NSIS) installer
@@ -149,7 +151,7 @@ jobs:
           tagName: ${{ inputs.tag || github.ref_name }}
           releaseName: 'PiDesk ${{ inputs.tag || github.ref_name }}'
           releaseBody: ${{ steps.release-notes.outputs.body }}
-          releaseDraft: false
+          releaseDraft: true
           prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           args: ${{ matrix.args }}
 
@@ -171,10 +173,25 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: node scripts/generate-release-checksums.mjs "$TAG"
 
+  # ── Publish GitHub Release once all builds and checksums succeed ────────────
+  publish:
+    name: publish · release
+    needs: [build, checksums]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh release edit "$TAG" --draft=false
+
   # ── Sync Cask to raiderwang/homebrew-tap ─────────────────────────────────────
   update-cask:
     name: update · homebrew-cask
-    needs: build
+    needs: publish
     runs-on: ubuntu-latest
     if: github.repository == 'RaiderWang/pidesk'
     steps:
@@ -194,8 +211,8 @@ jobs:
           ARM_URL="https://github.com/RaiderWang/pidesk/releases/download/${TAG}/PiDesk_${VERSION}_aarch64.dmg"
           X64_URL="https://github.com/RaiderWang/pidesk/releases/download/${TAG}/PiDesk_${VERSION}_x64.dmg"
 
-          curl -sL "$ARM_URL" -o arm.dmg
-          curl -sL "$X64_URL" -o x64.dmg
+          curl -fsSL "$ARM_URL" -o arm.dmg
+          curl -fsSL "$X64_URL" -o x64.dmg
 
           SHA_ARM=$(sha256sum arm.dmg | awk '{print $1}')
           SHA_X64=$(sha256sum x64.dmg | awk '{print $1}')
@@ -246,7 +263,7 @@ jobs:
   # ── Notify landing page to sync latest.json ──────────────────────────────────
   notify-landing-page:
     name: notify · landing-page
-    needs: [build, checksums]
+    needs: publish
     runs-on: ubuntu-latest
     if: github.repository == 'RaiderWang/pidesk' && !contains(inputs.tag || github.ref_name, '-')
     steps:
