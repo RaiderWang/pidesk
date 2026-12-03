@@ -165,6 +165,7 @@ The frontend calls these Rust commands via `invoke()`:
 | `get_screenshot_background` | `() → Option<String>` | Proactively fetch frozen background Data URL during overlay mounting |
 | `check_update` | `() → Result<Option<UpdateInfo>>` | Query the updater endpoint; stores the pending `Update` in `UpdateState`. `UpdateInfo` = `{ version, currentVersion, notes, date }` |
 | `install_update` | `() → Result<()>` | Download + verify (minisign) + install the pending update, emitting `update://progress` `{ downloaded, total, percent }` |
+| `show_main_window` | `() → ()` | Unminimize, show and focus the main window (restores the Dock icon on macOS) via `main_window::show`. The main window's capability file grants no `window.show` / `unminimize` / `setFocus`, so the Quick Bar host relay calls this instead of the JS window API |
 | `restart_app` | `() → ()` | `AgentBridge::stop_all()` then `app.restart()` — applies an installed update without orphaning omp children |
 
 ---
@@ -312,6 +313,16 @@ Replies may contain LaTeX. `app/marked-math.js` adds a `blockMath` and an `inlin
 - KaTeX options: `output: "html"` (the hidden MathML twin would be selected by `.selectable *` and doubles the Quick Bar IPC payload), `trust: false`, `strict: "ignore"`, `maxSize: 10`, `errorColor: var(--rose)`. Results are cached per `(display, tex)`; without KaTeX the escaped source is emitted.
 - Known limit: marked extensions are not masked from `emStrong`, so a `**` *inside* a formula can be taken by emphasis (`**a $x**y$ b**`). Covered in `test/marked-math.test.mjs`.
 - Upgrading KaTeX: `npm pack katex`, copy `dist/katex.min.js`, `dist/katex.min.css` and `dist/fonts/*.woff2` into `src/katex/`, then strip the `.woff` / `.ttf` sources from every `@font-face` in the CSS (only `woff2` is shipped; both WebView2 and WKWebView support it): `s/,url\([^)]*\.woff\) format\("woff"\),url\([^)]*\.ttf\) format\("truetype"\)//g`. Update the version above.
+
+### Quick Bar "open in PiDesk" (escalate)
+
+The result pane's action row (`quick-bar/open-in-main-btn.jsx`, shown once the turn is over — also for tool-only or failed turns) and `Ctrl/Cmd+Enter` share `handleEscalate` in `quick-bar.jsx`: it reads `fromTurn = submittedRef.current` **before** resetting local state, emits `quickbar://escalate { text, fromTurn }` to the main window and hides the bar. `quickbar-host.js` then:
+
+- calls `_detach()` and resets the tray activity to `idle` (the relay is the only driver of it, otherwise the tray stays on "streaming" while no frames are relayed any more);
+- picks the tab via `QuickBarEscalate.resolveTarget` (`app/quickbar-escalate.js`): only with `fromTurn`, using `_turnSessionId` (the tab the last prompt went to; cleared at every `submit` entry and set in `sendPrompt`, so a still-opening new-session tab never falls back to the previous turn's tab), and only if that tab still exists and is not already active;
+- fires `activateSession(id)` **without awaiting** (`switchToSession` waits for in-flight undo/export; that must never keep the window from appearing) and then `invoke("show_main_window")`.
+
+Window raising goes through Rust because the `main` capability has no `core:window:allow-show` / `allow-unminimize` / `allow-set-focus` — the former JS `win.show()` calls were silently rejected. Unsent draft text is not carried over to the main composer.
 
 ### Single instance lifecycle
 
