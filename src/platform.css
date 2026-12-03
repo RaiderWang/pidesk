@@ -135,6 +135,20 @@
 .md-content strong { font-weight: 600; color: var(--fg); }
 .md-content em     { font-style: italic; color: var(--fg-2); }
 
+/* Math (KaTeX, output "html"). overflow-y must be set together with
+   overflow-x, otherwise it computes to `auto` and tall formulas (integrals,
+   fractions, sums) get a stray vertical scrollbar. */
+.md-content .katex-display {
+  margin: 0.6em 0;
+  overflow-x: auto; overflow-y: hidden;
+  max-width: 100%; padding: 0.25em 0;
+}
+.md-content p.md-math { margin: 0.6em 0; }
+.md-content p.md-math:first-child { margin-top: 0; }
+.md-content p.md-math:last-child { margin-bottom: 0; }
+.md-content p.md-math .katex-display { margin: 0; }
+.md-content .md-math-fallback { font-family: var(--font-mono); color: var(--fg-2); }
+
 /* Streaming caret appended after the last block */
 .md-streaming::after {
   content: '▌';

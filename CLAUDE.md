@@ -42,7 +42,7 @@ One tab = one omp process. `default` session started in `lib.rs::setup`; new tab
 
 Script order **is** the dependency graph:
 
-1. Vendored libs: React, ReactDOM, Babel, `marked.min.js`, `highlight.min.js` + marked-wiring inline.
+1. Vendored libs: React, ReactDOM, Babel, `marked.min.js`, `highlight.min.js` + marked-wiring inline, `app/marked-cjk.js`, then `katex/katex.min.js` → `app/marked-math.js` (KaTeX must load first; `katex/katex.min.css` is linked before `platform.css` in both `index.html` and `quick-bar.html`).
 2. Tweaks: `tweaks/style.js`, `tweaks/use-tweaks.js` (plain, IIFE) → `tweaks/panel.jsx`, `tweaks/controls.jsx` (Babel; controls depends on panel).
 3. UI primitives: `ui/icons.jsx` (defines `Icon`, `TOOL_META`) → `ui/sparks.jsx` → `ui/markdown.jsx` → `ui/plan-annotations.jsx`.
 4. Chat: `chat/user-bubble.jsx` → `chat/eval-cell.jsx` → `chat/assistant-bubble.jsx` → `chat/tool-card.jsx` → `chat/chat-view.jsx`.

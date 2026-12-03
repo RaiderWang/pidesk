@@ -16,6 +16,8 @@
   <link rel="stylesheet" href="design/layout/review-notice.css" />
   <link rel="stylesheet" href="design/layout/file-mention.css" />
   <link rel="stylesheet" href="design/layout/link-toast.css" />
+  <!-- KaTeX (vendored, woff2 only) — before platform.css so our .katex-display rules win -->
+  <link rel="stylesheet" href="katex/katex.min.css" />
   <link rel="stylesheet" href="platform.css" />
 
   <!-- Syntax highlighting theme (atom-one-dark) -->
@@ -80,6 +82,9 @@
   </script>
   <!-- CJK-friendly `*`/`**` emphasis for marked (auto-installs on window.marked) -->
   <script src="app/marked-cjk.js"></script>
+  <!-- LaTeX math (KaTeX + marked extension); katex.min.js must precede marked-math.js -->
+  <script src="katex/katex.min.js"></script>
+  <script src="app/marked-math.js"></script>
 
   <!-- Internationalization (i18n) -->
   <script src="i18n.js"></script>

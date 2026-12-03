@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **LaTeX math in replies**: `$$ … $$` and `\[ … \]` (display), `\( … \)` and `$ … $` (inline) are now rendered with a bundled KaTeX in both the chat and the Quick Bar result pane, instead of showing the raw source with its backslashes eaten. Plain amounts such as "$5 and $10" stay text, a formula that fails to parse is shown in the theme's error colour, and "copy as plain text" returns the TeX source.
+
 ## [0.5.2] - 2026-12-02
 
 ### Changed
