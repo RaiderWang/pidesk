@@ -68,3 +68,63 @@ describe('ComposerInsert', () => {
     assert.equal(ComposerInsert.appendToComposer('x'), false); // no document in node
   });
 });
+
+describe('ComposerInsert.fitHeight', () => {
+  const box = (scrollHeight, height = '120px') => ({ scrollHeight, style: { height } });
+
+  it('sizes the element to its content height', () => {
+    const el = box(90);
+    assert.equal(ComposerInsert.fitHeight(el), true);
+    assert.equal(el.style.height, '90px');
+  });
+
+  it('caps the height at the maximum', () => {
+    const el = box(900);
+    assert.equal(ComposerInsert.fitHeight(el), true);
+    assert.equal(el.style.height, '320px');
+    ComposerInsert.fitHeight(el, 200);
+    assert.equal(el.style.height, '200px');
+  });
+
+  it('leaves the previous height alone when nothing is laid out yet', () => {
+    const el = box(0, '88px');
+    assert.equal(ComposerInsert.fitHeight(el), false);
+    assert.equal(el.style.height, '88px');
+  });
+
+  it('tolerates a missing element', () => {
+    assert.equal(ComposerInsert.fitHeight(null), false);
+    assert.equal(ComposerInsert.fitHeight({}), false);
+  });
+});
+
+describe('ComposerInsert.canTakeFocus', () => {
+  const composer = { tagName: 'TEXTAREA' };
+  const el = (tagName, extra = {}) => ({ tagName, closest: () => null, ...extra });
+
+  it('allows focus when nothing else holds it', () => {
+    assert.equal(ComposerInsert.canTakeFocus({ modalCount: 0, active: null, composer }), true);
+    assert.equal(ComposerInsert.canTakeFocus({ active: el('BODY'), composer }), true);
+    assert.equal(ComposerInsert.canTakeFocus({ active: composer, composer }), true);
+    assert.equal(ComposerInsert.canTakeFocus(), true);
+  });
+
+  it('allows focus when a non-editable control (button) is focused', () => {
+    assert.equal(ComposerInsert.canTakeFocus({ active: el('BUTTON'), composer }), true);
+  });
+
+  it('refuses while a stacked modal is open', () => {
+    assert.equal(ComposerInsert.canTakeFocus({ modalCount: 1, active: null, composer }), false);
+  });
+
+  it('refuses when focus is inside a dialog', () => {
+    const inDialog = el('BUTTON', { closest: (sel) => (sel === '[role="dialog"]' ? {} : null) });
+    assert.equal(ComposerInsert.canTakeFocus({ active: inDialog, composer }), false);
+  });
+
+  it('refuses when another editable control holds focus (e.g. palette input)', () => {
+    assert.equal(ComposerInsert.canTakeFocus({ active: el('INPUT'), composer }), false);
+    assert.equal(ComposerInsert.canTakeFocus({ active: el('TEXTAREA'), composer }), false);
+    assert.equal(ComposerInsert.canTakeFocus({ active: el('DIV', { isContentEditable: true }), composer }), false);
+  });
+});

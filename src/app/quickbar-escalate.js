@@ -1,7 +1,8 @@
 /* app/quickbar-escalate.js — decides which tab "open in PiDesk" should jump to.
 
    The Quick Bar sends `quickbar://escalate { fromTurn }`; `quickbar-host.js`
-   remembers the session id its last prompt went to. Pure logic — covered by
+   remembers the session id its last prompt went to; a non-empty `text` is the
+   unsent draft handed to the main composer (see `draftOf`). Pure logic — covered by
    test/quickbar-escalate.test.mjs. */
 (function () {
   "use strict";
@@ -23,7 +24,18 @@
     return sessionId;
   }
 
-  const QuickBarEscalate = { resolveTarget };
+  /**
+   * Unsent Quick Bar text to carry into the main composer, or null when there
+   * is none (missing, non-string, or only whitespace).
+   */
+  function draftOf(payload) {
+    const text = payload && payload.text;
+    if (typeof text !== "string") return null;
+    const trimmed = text.trim();
+    return trimmed === "" ? null : trimmed;
+  }
+
+  const QuickBarEscalate = { resolveTarget, draftOf };
   if (typeof window !== "undefined") window.QuickBarEscalate = QuickBarEscalate;
   if (typeof module !== "undefined" && module.exports) module.exports = QuickBarEscalate;
 })();

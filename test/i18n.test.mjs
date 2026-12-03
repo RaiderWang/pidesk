@@ -541,3 +541,26 @@ describe('model probe keys', () => {
     setLocale('en');
   });
 });
+
+describe('quick bar escalate hint keys', () => {
+  it('draft hint exists in en and zh-CN and is translated', () => {
+    setLocale('en');
+    const en = t('quickbar.hint.escalateDraft');
+    assert.notEqual(en, 'quickbar.hint.escalateDraft', 'en is missing the key');
+    setLocale('zh-CN');
+    const zh = t('quickbar.hint.escalateDraft');
+    assert.notEqual(zh, 'quickbar.hint.escalateDraft', 'zh-CN is missing the key');
+    assert.notEqual(zh, en, 'zh-CN is untranslated');
+    setLocale('en');
+  });
+
+  it('draft hint is never longer than the plain hint (the hint bar must not wrap on first keystroke)', () => {
+    for (const locale of ['en', 'zh-CN']) {
+      setLocale(locale);
+      const draft = t('quickbar.hint.escalateDraft');
+      const plain = t('quickbar.hint.escalate');
+      assert.ok(draft.length <= plain.length, `${locale}: "${draft}" is longer than "${plain}"`);
+    }
+    setLocale('en');
+  });
+});

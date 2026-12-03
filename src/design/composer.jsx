@@ -52,7 +52,7 @@ function Composer({ onSend, onPick, planMode, onTogglePlan, onOpenCmd, onOpenMod
   const pasteBlocksRef   = React.useRef(new Map());
   const pasteCounterRef  = React.useRef(0);
 
-  // "Undo message" hands the original text/images back through this event.
+  // "Undo message" and the Quick Bar draft hand-off (Ctrl/Cmd+Enter) put text back through this event.
   _useComposerRestore({ setText, setImages, taRef });
 
   const cmds = window.OMP_DATA?.commands || [];
@@ -174,8 +174,8 @@ function Composer({ onSend, onPick, planMode, onTogglePlan, onOpenCmd, onOpenMod
   React.useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 320)}px`;
+    // No-op while the window has no layout (minimized/hidden), see composer-restore.
+    window.ComposerInsert.fitHeight(ta);
   }, [text]);
 
   // Restore focus when the agent finishes streaming and the textarea re-enables.

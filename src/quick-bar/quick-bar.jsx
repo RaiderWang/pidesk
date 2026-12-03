@@ -244,6 +244,8 @@ function QuickBarApp() {
       text: text.trim(),
       fromTurn,
     }).catch(() => {});
+    // Any unsent text moved to the main composer: don't keep a second copy here.
+    if (text) setText("");
     window.__TAURI__.core.invoke("hide_quick_bar").catch(() => {});
   }, [text]);
 
@@ -325,7 +327,9 @@ function QuickBarApp() {
     ["newline", QB_HINT_KEYS.newline, window.t?.("quickbar.hint.newline") ?? "newline"],
     ["newSession", QB_HINT_KEYS.newSession, window.t?.("quickbar.hint.newSession") ?? "new session"],
     ["region", displayScreenshotKey, window.t?.("quickbar.hint.region") ?? "region capture"],
-    ["escalate", QB_HINT_KEYS.escalate, window.t?.("quickbar.hint.escalate") ?? "open main window"],
+    text.trim()
+      ? ["escalate", QB_HINT_KEYS.escalate, window.t?.("quickbar.hint.escalateDraft") ?? "draft to main"]
+      : ["escalate", QB_HINT_KEYS.escalate, window.t?.("quickbar.hint.escalate") ?? "open main window"],
   ];
 
   return (
