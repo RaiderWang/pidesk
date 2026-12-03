@@ -160,3 +160,23 @@ describe('robustness', () => {
     assert.equal(plain('a\n\n\n\nb'), 'a\n\nb');
   });
 });
+
+describe('math (marked-math)', () => {
+  const MarkedMath = require('../src/app/marked-math.js');
+  const math = MarkedMath.install(new Marked(), null);
+  const mplain = (s) => toPlainText(s, math);
+
+  it('keeps block TeX source without $$ and without entity decoding', () => {
+    assert.equal(mplain('$$\na &amp; b < c\n$$'), 'a &amp; b < c');
+    assert.equal(mplain('\\[x & y > z\\]'), 'x & y > z');
+  });
+
+  it('keeps inline TeX source without delimiters and without entity decoding', () => {
+    assert.equal(mplain('see $a & b < c$ ok'), 'see a & b < c ok');
+    assert.equal(mplain('see \\(x &lt; y\\) ok'), 'see x &lt; y ok');
+  });
+
+  it('keeps display math written mid-sentence', () => {
+    assert.equal(mplain('公式：$$x<y$$ 完'), '公式：x<y 完');
+  });
+});

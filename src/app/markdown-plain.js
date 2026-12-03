@@ -12,7 +12,8 @@
 
    marked 12 escaping (verified against the vendored build):
      ESCAPED (decode): inline `text`, `codespan`, `escape`, `image.text`.
-     NOT escaped (keep literal): block `code.text`, `link.href`, raw `html`.
+     NOT escaped (keep literal): block `code.text`, `link.href`, raw `html`,
+     and marked-math's `blockMath` / `inlineMath` `text` (TeX source).
    Entities are decoded in a single pass so `&amp;lt;` stays `&lt;`.
    ═════════════════════════════════════════════════════════════════════ */
 
@@ -54,6 +55,9 @@
       case "codespan":
       case "image":
         return unescapeHtml(tok.text);
+      case "inlineMath":
+        // marked-math: `text` is the raw TeX source (never HTML-escaped).
+        return tok.text;
       case "link":
         return linkText(tok, opts);
       case "br":
@@ -101,6 +105,7 @@
       case "def":
         return null;
       case "code":
+      case "blockMath": // marked-math: raw TeX source, no `$$` delimiters
         return tok.text;
       case "blockquote":
         return blockParts(tok.tokens || []).join("\n\n");

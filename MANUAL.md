@@ -303,6 +303,16 @@ Built on `tauri-plugin-updater`; the JS side never imports the plugin (no bundle
 - **Frontend.** `app/updater.js` is the pure state machine (`idle → checking → available → downloading → ready`, plus `uptodate`/`error` with `source: "check" | "install"`; tested in `test/updater.test.mjs`). `app/use-updater.jsx` binds it to the commands and the `update://progress` event, runs a silent check 5 s after boot and every 24 h (Tweaks → "check for updates automatically", `autoUpdate`, default on). UI: `design/chrome/update-banner.jsx` and the version row `design/tweaks/update-control.jsx`. "Later" only sets `dismissed` (hides the banner; `phase`/`info` stay, so Settings still offers install / restart and a finished install is never re-downloaded); silent checks never disturb an `available` update or a retryable install error, and `Updater.canCheck` / `canInstall` (used by the hook together with in-flight refs, and by Rust's `installing` flag) stop duplicate requests. "Skip this version" (`ignore`) is stored in `localStorage` (`pidesk.update.ignored`); a manual check still shows an ignored version. The banner's release notes come from `latest.json` `notes` (= the generated release body), so `summarizeNotes` cuts at the first `---` and drops the `##` title / "What's Changed" heading and inline Markdown.
 - **Platform notes.** On Windows the installer (`installMode: passive`) ends the process itself via `std::process::exit(0)`, so the `ready` state is mostly seen on macOS/Linux and `restart_app` / `Drop` never run there; `check_update` therefore builds the updater with `on_before_exit` (which **replaces** the plugin's default hook, so it calls `AgentBridge::stop_all()` *and* `cleanup_before_exit()`) to avoid orphaned omp children. `restart_app` is `async` + `spawn_blocking` so killing children never blocks the main thread. Linux can only self-update an AppImage; for `.deb` installs `install_update` fails and the banner offers "Download manually" (opens the Releases page via `open_url_external`). Homebrew-cask installs update in place, so the cask's recorded version may lag until the next `brew upgrade`.
 
+### Math (KaTeX)
+
+Replies may contain LaTeX. `app/marked-math.js` adds a `blockMath` and an `inlineMath` extension to the shared `marked` and renders them with the vendored KaTeX (`src/katex/`, v0.19.1). The Quick Bar gets finished HTML from the main window (`quickbar-host.js`), so it only links `katex/katex.min.css`; that link must stay **before** `platform.css` (the `.katex-display` overflow rules live there, in the file both windows load).
+
+- Syntax: block `$$…$$` / `\[…\]` on their own line(s), never across a blank line; inline `$$…$$`, `\[…\]`, `\(…\)`, and pandoc-style `$…$` (no space after the opener or before the closer, closer not followed by a digit, `\$` allowed inside). Token contract: TeX source in `tok.text`, delimiters in `tok.raw`, `tok.display`.
+- The block `start()` anchors on `\n`: marked calls it on `src.slice(1)` and cuts paragraphs before it sees code spans, so an unanchored `$$` would split `` `$$x$$` ``. Mid-line and list-item display math is handled by the inline extension.
+- KaTeX options: `output: "html"` (the hidden MathML twin would be selected by `.selectable *` and doubles the Quick Bar IPC payload), `trust: false`, `strict: "ignore"`, `maxSize: 10`, `errorColor: var(--rose)`. Results are cached per `(display, tex)`; without KaTeX the escaped source is emitted.
+- Known limit: marked extensions are not masked from `emStrong`, so a `**` *inside* a formula can be taken by emphasis (`**a $x**y$ b**`). Covered in `test/marked-math.test.mjs`.
+- Upgrading KaTeX: `npm pack katex`, copy `dist/katex.min.js`, `dist/katex.min.css` and `dist/fonts/*.woff2` into `src/katex/`, then strip the `.woff` / `.ttf` sources from every `@font-face` in the CSS (only `woff2` is shipped; both WebView2 and WKWebView support it): `s/,url\([^)]*\.woff\) format\("woff"\),url\([^)]*\.ttf\) format\("truetype"\)//g`. Update the version above.
+
 ### Single instance lifecycle
 
 PiDesk enforces single-instance execution via `tauri-plugin-single-instance`. When a secondary process is launched, it detects the running primary instance, notifies it, and terminates immediately. The primary instance's callback locates the `"main"` window, unminimizes it if minimized, makes it visible if hidden, and brings it to the foreground (`set_focus()`).
@@ -340,7 +350,7 @@ node test-rpc.mjs
 
 Script order in `src/index.html` **is** the dependency graph — Babel has no module resolver:
 
-1. Vendored libs: React, ReactDOM, Babel, `marked.min.js`, `highlight.min.js`
+1. Vendored libs: React, ReactDOM, Babel, `marked.min.js`, `highlight.min.js` → `app/marked-cjk.js` → `katex/katex.min.js` → `app/marked-math.js`
 2. Tweaks: `tweaks/style.js`, `tweaks/use-tweaks.js` → `tweaks/panel.jsx`, `tweaks/controls.jsx`
 3. UI primitives: `ui/icons.jsx` → `ui/sparks.jsx` → `ui/markdown.jsx` → `ui/plan-annotations.jsx`
 4. Chat: `chat/user-bubble.jsx` → `chat/eval-cell.jsx` → `chat/assistant-bubble.jsx` → `chat/tool-card.jsx` → `chat/chat-view.jsx` → `chat/undo-confirm-modal.jsx`
