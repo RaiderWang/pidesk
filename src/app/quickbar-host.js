@@ -7,7 +7,9 @@
 //   quickbar://submit            { text, newSession? } — send prompt
 //   quickbar://abort             {}               — abort streaming
 //   quickbar://escalate          { text, fromTurn } — show main window; with
-//                                          fromTurn, jump to the tab the last prompt went to
+//                                          fromTurn, jump to the tab the last prompt went to;
+//                                          non-empty text is appended to the main composer
+//                                          (never sent) once the window is shown
 //   quickbar://appearance-request {}              — request current tweaks
 //
 // Events emitted (main → quick-bar):
@@ -214,8 +216,19 @@
     // Not awaited: the tab switch can wait on a pending undo/export, which
     // must never keep the window from coming up.
     if (target) Promise.resolve(bridge.activateSession(target)).catch(() => {});
+    // Unsent Quick Bar text goes into the composer (never sent). It is
+    // dispatched only once the window is up (show first): a minimized/hidden
+    // webview has no layout, which would collapse a multi-line draft.
+    const draft = window.QuickBarEscalate.draftOf(ev.payload);
     // The main window's capability grants no show/focus, so go through Rust.
-    window.__TAURI__.core.invoke("show_main_window").catch(() => {});
+    window.__TAURI__.core.invoke("show_main_window")
+      .catch(() => {})
+      .finally(() => {
+        if (!draft) return;
+        window.dispatchEvent(new CustomEvent("composer-restore", {
+          detail: { text: draft, focus: "polite" },
+        }));
+      });
   });
 
   // ── Appearance sync ──────────────────────────────────────────────────────

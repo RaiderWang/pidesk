@@ -44,5 +44,39 @@
     return appendToElement(document.querySelector(COMPOSER_SELECTOR), text);
   }
 
-  return { setNativeValue, joinText, appendToElement, appendToComposer };
+  /**
+   * Grow `el` to fit its content (capped at `maxPx`). An unlaid-out element
+   * (hidden / minimized window → `scrollHeight` 0) is left untouched, so a
+   * multi-line value never collapses to a single line. Returns true when the
+   * height was written.
+   */
+  function fitHeight(el, maxPx = 320) {
+    if (!el || !el.style) return false;
+    const previous = el.style.height;
+    el.style.height = "auto";
+    const sh = el.scrollHeight;
+    if (!(sh > 0)) {
+      el.style.height = previous;
+      return false;
+    }
+    el.style.height = `${Math.min(sh, maxPx)}px`;
+    return true;
+  }
+
+  const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
+
+  /**
+   * Whether a programmatic insert may move keyboard focus to the composer.
+   * Not when a stacked modal is open, or focus sits inside a dialog or in an
+   * editable control other than the composer (e.g. the command palette input).
+   */
+  function canTakeFocus({ modalCount = 0, active = null, composer = null } = {}) {
+    if (modalCount > 0) return false;
+    if (!active || active === composer) return true;
+    if (typeof active.closest === "function" && active.closest('[role="dialog"]')) return false;
+    if (EDITABLE_TAGS.has(active.tagName) || active.isContentEditable) return false;
+    return true;
+  }
+
+  return { setNativeValue, joinText, appendToElement, appendToComposer, fitHeight, canTakeFocus };
 });

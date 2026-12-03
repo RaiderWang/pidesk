@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Quick Bar drafts go to the main window**: when the Quick Bar holds unsent text, `Ctrl/Cmd+Enter` (or the "Open in PiDesk" button) now fills it into the main window's input box instead of dropping it. The text is appended after anything already typed there and is never sent automatically; with an empty Quick Bar the shortcut still just shows the main window. The hint bar reads "draft to main" while there is text to hand over.
+
 - **Quick Bar shows the running tool**: while waiting on a tool and no reply text has started yet, the Quick Bar now shows one line with the tool name and its target (file, command, query…), cut off with an ellipsis when too long, instead of a bare "thinking…".
 
 - **LaTeX math in replies**: `$$ … $$` and `\[ … \]` (display), `\( … \)` and `$ … $` (inline) are now rendered with a bundled KaTeX in both the chat and the Quick Bar result pane, instead of showing the raw source with its backslashes eaten. Plain amounts such as "$5 and $10" stay text, a formula that fails to parse is shown in the theme's error colour, and "copy as plain text" returns the TeX source.
@@ -16,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Quick Bar "open main window" (`Ctrl/Cmd+Enter`) could not bring the main window back** when it was hidden to the tray or minimized; the window is now raised from the backend, which also restores the Dock icon on macOS. The shortcut's hint is now worded "open main window" (it only shows the window; it does not send anything). Leaving a streaming reply this way also stops the tray from staying on its "working" state.
+- **Quick Bar "open main window" (`Ctrl/Cmd+Enter`) could not bring the main window back** when it was hidden to the tray or minimized; the window is now raised from the backend, which also restores the Dock icon on macOS. The shortcut's hint is now worded "open main window" (with an empty Quick Bar it only shows the window; with a draft it fills the main input box and never sends it automatically). Leaving a streaming reply this way also stops the tray from staying on its "working" state.
 
 ## [0.5.2] - 2026-12-02
 
