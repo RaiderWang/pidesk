@@ -314,6 +314,10 @@ Replies may contain LaTeX. `app/marked-math.js` adds a `blockMath` and an `inlin
 - Known limit: marked extensions are not masked from `emStrong`, so a `**` *inside* a formula can be taken by emphasis (`**a $x**y$ b**`). Covered in `test/marked-math.test.mjs`.
 - Upgrading KaTeX: `npm pack katex`, copy `dist/katex.min.js`, `dist/katex.min.css` and `dist/fonts/*.woff2` into `src/katex/`, then strip the `.woff` / `.ttf` sources from every `@font-face` in the CSS (only `woff2` is shipped; both WebView2 and WKWebView support it): `s/,url\([^)]*\.woff\) format\("woff"\),url\([^)]*\.ttf\) format\("truetype"\)//g`. Update the version above.
 
+### Quick Bar delta projection (`quickbar://delta`)
+
+`quickbar-host.js` emits `{ html, markdown, thought, tool, cwd }` per relay frame. While the reply has no text yet the overlay shows, in priority order: the **tool row** (`tool`, from `app/quickbar-tool.js` → newest entry of `snap.runningTools`; `quick-bar/tool-ticker.jsx`, target ellipsised), the **thinking ticker** (`thought`, `app/quickbar-thought.js`; `thought-ticker.jsx`, tail scrolls), then the static "thinking…". Reply text always wins. `tool.label` comes from `window.TOOL_META`, which `quickbar-host.js` must read at `_emitSnap` call time (icons.jsx is a Babel script and loads after it). Known limit: when a message has intro text *before* its tool call, the projection already has reply text, so no tool row is shown for that wait.
+
 ### Quick Bar "open in PiDesk" (escalate)
 
 The result pane's action row (`quick-bar/open-in-main-btn.jsx`, shown once the turn is over — also for tool-only or failed turns) and `Ctrl/Cmd+Enter` share `handleEscalate` in `quick-bar.jsx`: it reads `fromTurn = submittedRef.current` **before** resetting local state, emits `quickbar://escalate { text, fromTurn }` to the main window and hides the bar. `quickbar-host.js` then:

@@ -11,10 +11,13 @@
 //   quickbar://appearance-request {}              — request current tweaks
 //
 // Events emitted (main → quick-bar):
-//   quickbar://delta   { html, markdown, thought, cwd } — rendered + raw result
-//                                          so far; thought = one-line tail of the
-//                                          model's thinking (shown until reply text
-//                                          starts); cwd resolves relative file links
+//   quickbar://delta   { html, markdown, thought, tool, cwd } — rendered + raw
+//                                          result so far; thought = one-line tail of
+//                                          the model's thinking (shown until reply text
+//                                          starts); tool = { label, target } of the
+//                                          newest running tool or null (shown instead
+//                                          of thought until reply text starts); cwd
+//                                          resolves relative file links
 //   quickbar://done    null                — streaming finished
 //   quickbar://appearance { theme, accent, density, fontSize, monoChat }
 //                                          — pushed on tweakchange + request
@@ -78,8 +81,11 @@
 
     // `cwd` lets the Quick Bar resolve relative file links against the
     // session the reply came from ("" = standalone → default workspace).
+    // `window.TOOL_META` (icons.jsx, Babel) loads after this script: read it
+    // here at call time, never cache it at the top of the IIFE.
     const payload = {
       ...projectLastAssistant(snap.messages, _baselineLen ?? 0),
+      tool: window.QuickBarTool.latest(snap.runningTools, window.TOOL_META),
       cwd: BRIDGE()?.getCwd?.() || "",
     };
     emitTo("quick-bar", "quickbar://delta", payload);

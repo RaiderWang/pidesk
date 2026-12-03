@@ -3,15 +3,16 @@
    Communication with the main window goes through Tauri events:
      quickbar://submit  → main window (text, newSession, images)
      quickbar://abort   → main window
-     quickbar://delta   ← main window { html, markdown, thought, cwd } streaming snapshot;
+     quickbar://delta   ← main window { html, markdown, thought, tool, cwd } streaming snapshot;
                           `thought` = one-line tail of the model's thinking,
-                          shown until reply text starts
+                          `tool` = { label, target } of the newest running tool (or null);
+                          both shown until reply text starts, tool first
      quickbar://done    ← main window (stream finished)
 */
 
 const { useState, useRef, useEffect, useCallback } = React;
 
-const EMPTY_RESULT = { html: "", markdown: "", thought: "" };
+const EMPTY_RESULT = { html: "", markdown: "", thought: "", tool: null };
 
 // Same platform test as design/tweaks/shortcut-util.js; computed once.
 const QB_HINT_KEYS = window.QuickBarInput.hintKeys(
@@ -301,9 +302,11 @@ function QuickBarApp() {
   window.useAutoGrow(inputRef, text);
   const onResultScroll = window.useStickToBottom(resultRef, [result.html, streaming], result.html);
 
-  // No reply text yet but the model is thinking out loud: show that instead
-  // of the static "thinking…".
-  const showThought = streaming && !result.html && Boolean(result.thought);
+  // No reply text yet: a running tool wins (any thinking text is stale while
+  // it executes), then the model thinking out loud, then the static
+  // "thinking…".
+  const showTool = streaming && !result.html && Boolean(result.tool);
+  const showThought = streaming && !result.html && !showTool && Boolean(result.thought);
 
   const placeholder = submitted
     ? (window.t?.("quickbar.placeholder.followup") ?? "Follow up…")
@@ -398,7 +401,9 @@ function QuickBarApp() {
         // Sibling switch, not a child of `.qb-result`: that element's
         // streaming caret (::after) and 40px copy-button padding would clash
         // with the ticker.
-        showThought
+        showTool
+          ? React.createElement(window.ToolTicker, { label: result.tool.label, target: result.tool.target })
+          : showThought
           ? React.createElement(window.ThoughtTicker, { text: result.thought })
           : React.createElement("div", {
               ref: resultRef,

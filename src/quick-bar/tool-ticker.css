@@ -1,0 +1,47 @@
+/* ── Tool ticker ─────────────────────────────────────────────────────────
+   Replaces `.qb-result` while the reply has no text yet and a tool runs.
+   Padding, font size and line height match `.qb-thought` so the card height
+   does not jump between the thinking line, this row and the first text. */
+
+.qb-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  font-size: var(--d-text);
+  line-height: var(--d-leading);
+  color: var(--fg-3);
+}
+
+.qb-tool-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: qb-tool-pulse 1.2s ease-in-out infinite;
+}
+
+.qb-tool-label {
+  flex: none;
+  color: var(--accent);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* `min-width: 0` is what lets a flex child shrink below its text width so the
+   ellipsis can appear instead of the row being clipped by `.qb-root`. */
+.qb-tool-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+@keyframes qb-tool-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50%      { opacity: 1;    transform: scale(1); }
+}
