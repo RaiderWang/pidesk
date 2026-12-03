@@ -328,6 +328,7 @@ pub fn run() {
             quick_bar::set_quick_bar_busy,
             quick_bar::refocus_quick_bar,
             tray::set_tray_activity,
+            main_window::show_main_window,
             shortcut::get_shortcuts,
             shortcut::set_shortcut,
             shortcut::get_quick_bar_shortcut,

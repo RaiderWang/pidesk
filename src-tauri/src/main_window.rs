@@ -19,6 +19,14 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// Frontend entry for [`show`]. The main window's capability file does not
+/// grant `window.show` / `unminimize` / `setFocus`, so callers (the Quick Bar
+/// host relay) go through this command instead of the JS window API.
+#[tauri::command]
+pub fn show_main_window(app: AppHandle) {
+    show(&app);
+}
+
 /// App-level run-event hook. On macOS, clicking the Dock icon (or
 /// re-launching from Finder) emits `Reopen`; bring the main window back even
 /// if it was hidden to the tray.

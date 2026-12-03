@@ -227,6 +227,25 @@ function QuickBarApp() {
     }
   }, [screenMode]);
 
+  // Show the main window (jumping to this turn's tab) and hide the bar.
+  // Shared by the Ctrl/Cmd+Enter shortcut and the "open in PiDesk" button.
+  const handleEscalate = useCallback(() => {
+    if (!window.__TAURI__) return;
+    // Read before the reset below: tells the host whether this bar was
+    // showing a turn (jump to its tab) or was freshly opened (just show).
+    const fromTurn = submittedRef.current;
+    // The turn keeps running in the main window; drop this card's
+    // view of it so a later re-show starts idle.
+    submittedRef.current = false;
+    setStreaming(false);
+    setSubmitted(false);
+    window.__TAURI__.event.emitTo("main", "quickbar://escalate", {
+      text: text.trim(),
+      fromTurn,
+    }).catch(() => {});
+    window.__TAURI__.core.invoke("hide_quick_bar").catch(() => {});
+  }, [text]);
+
   const handleKeyDown = useCallback((e) => {
     // Enter / Esc belong to the IME while a composition is active.
     if (window.QuickBarInput.isComposingEvent(e)) return;
@@ -260,15 +279,7 @@ function QuickBarApp() {
       // Ctrl/Cmd+Enter → escalate to full PiDesk (show main, hide bar)
       case "escalate":
         e.preventDefault();
-        if (window.__TAURI__) {
-          // The turn keeps running in the main window; drop this card's
-          // view of it so a later re-show starts idle.
-          submittedRef.current = false;
-          setStreaming(false);
-          setSubmitted(false);
-          window.__TAURI__.event.emitTo("main", "quickbar://escalate", { text: text.trim() });
-          window.__TAURI__.core.invoke("hide_quick_bar").catch(() => {});
-        }
+        handleEscalate();
         return;
       // Alt+Enter → send to a new session
       case "newSession":
@@ -283,7 +294,7 @@ function QuickBarApp() {
       // Shift+Enter (newline) and everything else: native textarea behaviour.
       default:
     }
-  }, [text, streaming, screenMode, screenshotShortcut, handleSubmit, handleAbort, triggerRegionCapture]);
+  }, [streaming, screenMode, screenshotShortcut, handleSubmit, handleAbort, handleEscalate, triggerRegionCapture]);
 
   window.useAutoHeight();
   window.useBusyReport(streaming || capturing);
@@ -304,12 +315,14 @@ function QuickBarApp() {
     ? window.ShortcutUtil.formatDisplayShortcut(screenshotShortcut)
     : screenshotShortcut;
 
+  const openLabel = window.t?.("quickbar.openInPiDesk") ?? "Open in PiDesk";
+
   const hintItems = [
     ["send", QB_HINT_KEYS.send, window.t?.("quickbar.hint.send") ?? "send"],
     ["newline", QB_HINT_KEYS.newline, window.t?.("quickbar.hint.newline") ?? "newline"],
     ["newSession", QB_HINT_KEYS.newSession, window.t?.("quickbar.hint.newSession") ?? "new session"],
     ["region", displayScreenshotKey, window.t?.("quickbar.hint.region") ?? "region capture"],
-    ["escalate", QB_HINT_KEYS.escalate, window.t?.("quickbar.hint.escalate") ?? "open in PiDesk"],
+    ["escalate", QB_HINT_KEYS.escalate, window.t?.("quickbar.hint.escalate") ?? "open main window"],
   ];
 
   return (
@@ -415,7 +428,13 @@ function QuickBarApp() {
                 React.createElement("rect", { x: "3.5", y: "0.5", width: "8", height: "8", rx: "1.5" }),
                 React.createElement("rect", { x: "0.5", y: "3.5", width: "8", height: "8", rx: "1.5" })
               )
-        )
+        ),
+        // Turn over (even with no reply text: tool-only or failed turns).
+        !streaming && React.createElement(window.OpenInMainBtn, {
+          label: openLabel,
+          title: `${openLabel} (${QB_HINT_KEYS.escalate})`,
+          onClick: handleEscalate,
+        })
       ),
       !streaming && React.createElement("div", { className: "qb-hint" },
         hintItems.map(([id, keys, label]) =>

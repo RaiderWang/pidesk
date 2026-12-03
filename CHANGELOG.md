@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **LaTeX math in replies**: `$$ … $$` and `\[ … \]` (display), `\( … \)` and `$ … $` (inline) are now rendered with a bundled KaTeX in both the chat and the Quick Bar result pane, instead of showing the raw source with its backslashes eaten. Plain amounts such as "$5 and $10" stay text, a formula that fails to parse is shown in the theme's error colour, and "copy as plain text" returns the TeX source.
 
+- **Quick Bar "Open in PiDesk" button**: once a reply has finished, a button under the result opens the main window on the tab that conversation ran in (also after a new-session prompt, and even if you switched tabs in the meantime). It is also shown when the turn only ran tools or failed, so you can check the details in the main window.
+
+### Fixed
+
+- **Quick Bar "open main window" (`Ctrl/Cmd+Enter`) could not bring the main window back** when it was hidden to the tray or minimized; the window is now raised from the backend, which also restores the Dock icon on macOS. The shortcut's hint is now worded "open main window" (it only shows the window; it does not send anything). Leaving a streaming reply this way also stops the tray from staying on its "working" state.
+
 ## [0.5.2] - 2026-12-02
 
 ### Changed

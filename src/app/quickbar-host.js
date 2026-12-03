@@ -6,7 +6,8 @@
 // Events consumed (from quick-bar → main):
 //   quickbar://submit            { text, newSession? } — send prompt
 //   quickbar://abort             {}               — abort streaming
-//   quickbar://escalate          { text }         — show main window
+//   quickbar://escalate          { text, fromTurn } — show main window; with
+//                                          fromTurn, jump to the tab the last prompt went to
 //   quickbar://appearance-request {}              — request current tweaks
 //
 // Events emitted (main → quick-bar):
@@ -36,6 +37,7 @@
   let _baselineLen = null;  // Message count before this turn's reply can exist
   let _baselineError = null; // Newest assistant error before this turn (see quickbar-failure.js)
   let _submitSeq = 0;       // Bumped per submit; stale async continuations bail out
+  let _turnSessionId = null; // Tab the latest prompt went to (null until sent)
   let _throttleTimer = null;
   let _lastEmitMs = 0;
   let _pendingSnap = null;  // Always holds the most recent snapshot
@@ -150,6 +152,9 @@
     // A relay left over from a turn the user walked away from must not end
     // this one (switching tabs below notifies it with isStreaming=false).
     _detach();
+    // A previous turn's tab must not be a jump target while this prompt's tab
+    // (possibly a new one, still opening) is unknown.
+    _turnSessionId = null;
 
     // `bridge.send` resolves false when the prompt never reached omp (omp
     // not running, no session). No reply will come, so end the turn rather
@@ -158,6 +163,7 @@
     // snapshot would announce. If the relay already ended the turn itself
     // (`_unsub` cleared by `_finish`), don't announce `done` twice.
     const sendPrompt = () => {
+      _turnSessionId = bridge.activeSessionId ?? null;
       Promise.resolve(bridge.send(text, imgs))
         .then((ok) => { if (ok === false && isCurrent() && _unsub) _finish(); })
         .catch(() => { if (isCurrent()) _finish(); });
@@ -186,11 +192,24 @@
   });
 
   listen("quickbar://escalate", (ev) => {
-    // Show main window. If text is non-empty, the user can continue there.
-    const win = window.__TAURI__.window.getCurrentWindow();
-    win.unminimize().catch(() => {});
-    win.show().catch(() => {});
-    win.setFocus().catch(() => {});
+    // The turn (if any) keeps running in the main window; stop pushing frames
+    // to the hidden Quick Bar. The tray activity is driven only by this relay,
+    // so it has to be reset here or it would stay on "streaming".
+    _detach();
+    window.__TAURI__.core.invoke("set_tray_activity", { activity: "idle" }).catch(() => {});
+
+    const bridge = BRIDGE();
+    const target = window.QuickBarEscalate.resolveTarget({
+      fromTurn: ev.payload?.fromTurn === true,
+      sessionId: _turnSessionId,
+      activeId: bridge?.activeSessionId,
+      openIds: (bridge?.getSessions?.() ?? []).map((s) => s.id),
+    });
+    // Not awaited: the tab switch can wait on a pending undo/export, which
+    // must never keep the window from coming up.
+    if (target) Promise.resolve(bridge.activateSession(target)).catch(() => {});
+    // The main window's capability grants no show/focus, so go through Rust.
+    window.__TAURI__.core.invoke("show_main_window").catch(() => {});
   });
 
   // ── Appearance sync ──────────────────────────────────────────────────────
