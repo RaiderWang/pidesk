@@ -80,6 +80,11 @@ describe('t — parameter substitution', () => {
     assert.ok(result.includes('"gpt-4o"'), `expected "gpt-4o" in: ${result}`);
   });
 
+  it('substitutes {tool} in quickbar.toolRunning in every locale', () => {
+    assert.equal(t('quickbar.toolRunning', { tool: 'bash' }), 'running bash');
+    assert.equal(t('quickbar.toolRunning', { tool: 'bash' }, undefined, 'zh-CN'), '正在执行 bash');
+  });
+
   it('substitutes {tok} in chat.before', () => {
     // 'chat.before': "{tok} before"
     assert.equal(t('chat.before', { tok: '15k' }), '15k before');
