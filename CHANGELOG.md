@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-04
+
 ### Added
 
 - **Quick Bar drafts go to the main window**: when the Quick Bar holds unsent text, `Ctrl/Cmd+Enter` (or the "Open in PiDesk" button) now fills it into the main window's input box instead of dropping it. The text is appended after anything already typed there and is never sent automatically; with an empty Quick Bar the shortcut still just shows the main window. The hint bar reads "draft to main" while there is text to hand over.
