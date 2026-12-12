@@ -102,6 +102,7 @@ loadScript('app/models-config-check.js');
 loadScript('app/model-probe.js');
 loadScript('app/updater.js');
 loadScript('app/appearance.js');
+loadScript('app/lan-error-hint.js');
 
 // ── Re-export everything placed on window by the source scripts ────────────
 
@@ -135,6 +136,7 @@ export const ModelsConfigCheck = globalThis.ModelsConfigCheck;
 
 // app/model-probe.js and design/yaml-util.js namespace objects
 export const ModelProbe = globalThis.ModelProbe;
+export const LanErrorHint = globalThis.LanErrorHint;
 export const YamlUtil = globalThis.YamlUtil;
 
 // i18n.js exports window.I18N and window.t

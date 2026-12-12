@@ -31,9 +31,18 @@
 # 5. OS code signing (optional but recommended):
 #    Windows  →  configure windows.certificateThumbprint in tauri.conf.json
 #                for Authenticode signing.
-#    macOS    →  add APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD,
-#                APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD,
-#                APPLE_TEAM_ID for notarisation.
+#    macOS    →  without secrets the .app is ad-hoc signed
+#                (src-tauri/tauri.macos.conf.json: signingIdentity "-"), which
+#                binds Info.plist so macOS can identify the app (Local Network
+#                permission needs that). The ad-hoc identity changes with every
+#                build, so Local Network / Screen Recording grants may have to
+#                be re-granted after an update.
+#                For a stable identity + notarisation add APPLE_CERTIFICATE,
+#                APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY (the env
+#                var overrides the "-"), APPLE_ID, APPLE_PASSWORD,
+#                APPLE_TEAM_ID. Keep bundle.macOS.hardenedRuntime at its
+#                default (true): notarisation requires it, and setting it to
+#                false for ad-hoc testing means switching it back first.
 # ──────────────────────────────────────────────────────────────────────────────
 
 name: Release

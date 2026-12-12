@@ -142,6 +142,7 @@ brew upgrade --cask pidesk
    ```bash
    xattr -cr /Applications/PiDesk.app
    ```
+4. **If a screenshot or LAN model stops working after an update**: the ad-hoc signature changes with every build, so macOS may ask again or keep a stale entry. Allow PiDesk under *Privacy & Security → Local Network*; for Screen Recording quit PiDesk and run `tccutil reset ScreenCapture com.raiderwang.pidesk`, then allow it again.
 
 ### Windows
 

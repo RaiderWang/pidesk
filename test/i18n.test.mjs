@@ -564,3 +564,18 @@ describe('quick bar escalate hint keys', () => {
     setLocale('en');
   });
 });
+
+describe('local network hint keys', () => {
+  it('exist in en and zh-CN and are translated', () => {
+    for (const key of ['chat.error.lanHint', 'chat.error.openLocalNetworkSettings']) {
+      setLocale('en');
+      const en = t(key);
+      assert.notEqual(en, key, `en is missing ${key}`);
+      setLocale('zh-CN');
+      const zh = t(key);
+      assert.notEqual(zh, key, `zh-CN is missing ${key}`);
+      assert.notEqual(zh, en, `zh-CN ${key} is untranslated`);
+    }
+    setLocale('en');
+  });
+});
