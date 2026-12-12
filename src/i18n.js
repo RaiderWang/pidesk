@@ -568,6 +568,8 @@
       "chat.error.providerError": "Provider Error",
       "chat.error.costCap": "Cost cap reached",
       "chat.error.retryable": "Retryable",
+      "chat.error.lanHint": "If you are using a model service on your local network, check macOS System Settings → Privacy & Security → Local Network and allow PiDesk.",
+      "chat.error.openLocalNetworkSettings": "Open Local Network settings",
 
       // Review Drawer
       "cmd.review.hint": "inspect code diff & launch review",
@@ -1193,6 +1195,8 @@
       "chat.error.providerError": "模型服务异常",
       "chat.error.costCap": "已达费用上限",
       "chat.error.retryable": "可重试",
+      "chat.error.lanHint": "如果你在使用局域网内的模型服务，请到 macOS“系统设置 → 隐私与安全性 → 本地网络”中允许 PiDesk。",
+      "chat.error.openLocalNetworkSettings": "打开本地网络设置",
 
       // Review Drawer
       "cmd.review.hint": "查看代码改动差异与行级审查",

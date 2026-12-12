@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Local Network hint on connection errors (macOS)**: when a reply fails with a connection error (and no HTTP status), the error card now explains that macOS may be blocking access to a model service on your local network and has a button that opens *System Settings → Privacy & Security → Local Network*.
+
+### Fixed
+
+- **macOS: models on a LAN address (e.g. `http://192.168.x.x/v1`) always failed with "Provider Error — Was there a typo in the url or port?"** even with PiDesk allowed under Local Network. The app was only signed by the linker, so macOS could not identify it and the permission check stalled. The macOS build is now ad-hoc signed as a whole (`com.raiderwang.pidesk`, Info.plist bound) and declares a localized Local Network permission prompt. After updating, allow PiDesk under Local Network when asked; if Screen Recording stops working, reset it once with `tccutil reset ScreenCapture com.raiderwang.pidesk` and allow it again.
+
 ## [0.5.3] - 2026-12-04
 
 ### Added

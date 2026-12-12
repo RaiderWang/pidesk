@@ -13,6 +13,7 @@ mod git;
 mod git_watcher;
 mod image_export;
 mod link_open;
+mod macos_privacy;
 mod main_window;
 mod model_probe;
 mod models_config;
@@ -308,6 +309,7 @@ pub fn run() {
             file_watcher::start_file_watch,
             file_watcher::stop_file_watch,
             open_url_external,
+            macos_privacy::open_local_network_settings,
             list_saved_sessions,
             models_config::read_models_config,
             models_config::write_models_config,

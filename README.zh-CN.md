@@ -142,6 +142,7 @@ brew upgrade --cask pidesk
    ```bash
    xattr -cr /Applications/PiDesk.app
    ```
+4. **更新后截图或局域网模型不可用**：ad-hoc 签名会随每次构建变化，macOS 可能重新询问或保留失效的旧条目。请在“隐私与安全性 → 本地网络”中允许 PiDesk；录屏权限则先退出 PiDesk，执行 `tccutil reset ScreenCapture com.raiderwang.pidesk` 后重新允许。
 
 ### Windows
 

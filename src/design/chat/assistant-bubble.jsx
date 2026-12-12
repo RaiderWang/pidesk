@@ -199,6 +199,7 @@ function AssistantBubble({ msg, idx, highlighted, annotable, annotations, onAnno
             <div className="selectable" style={{ color: "var(--fg-2)", lineHeight: 1.4, wordBreak: "break-word" }}>
               {msg.error.message}
             </div>
+            <window.LocalNetworkHint error={msg.error} />
           </div>
         )}
         {(copyText || canBranch) && (
