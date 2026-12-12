@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-12
+
 ### Added
 
 - **Local Network hint on connection errors (macOS)**: when a reply fails with a connection error (and no HTTP status), the error card now explains that macOS may be blocking access to a model service on your local network and has a button that opens *System Settings → Privacy & Security → Local Network*.
