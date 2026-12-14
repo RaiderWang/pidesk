@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Restarting omp after changing models on a still-empty tab always failed with "Agent process (omp) is not running"** (Retry then worked): omp only writes the session `.jsonl` on the first turn, but the restart still asked it to `--resume` the file it had reported, so it exited with `Session "…" not found`. An empty tab now restarts as a fresh session; only tabs with a conversation resume their file.
+- **"Agent process (omp) is not running" appearing after restarting omp** (after editing models in Manage Models, or after an in-app update) and only going away with Retry: the exit of the *replaced* process was reported as if the new one had died, and a new process that crashed within its first seconds (runtime not ready, antivirus scan, session file still locked by its predecessor) was reported on the first death. A superseded process now ends silently; an omp that dies right after start without any output is respawned up to 3 times with a backoff (300 / 600 / 1200 ms, ~20 s at most) while the status bar shows "Starting agent…", and only the final failure is shown, with the real error. The frontend also re-reads the session status before trusting an exit event (so a late event can no longer hit another tab or a running process). Messages sent during such a respawn are queued and delivered once omp is up instead of being silently lost (which could leave the Quick Bar on "thinking…" forever). Also fixes a model switch that could kill a freshly started omp when its start finished between two status checks.
+
 ## [0.5.4] - 2026-12-12
 
 ### Added

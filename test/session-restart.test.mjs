@@ -50,6 +50,12 @@ describe('SessionRestart.plan', () => {
     assert.deepEqual(plan({ ...base, sessionFile: null, messages: [] }), { ok: true, resume: null });
   });
 
+  it('never resumes an empty tab even when get_state names a (not yet written) session file', () => {
+    assert.deepEqual(plan({ ...base, messages: [] }), { ok: true, resume: null });
+    const notices = [{ kind: 'assistant', notice: true }];
+    assert.deepEqual(plan({ ...base, messages: notices }), { ok: true, resume: null });
+  });
+
   it('notices and tool cards alone do not count as a conversation', () => {
     const messages = [{ kind: 'assistant', notice: true }, { kind: 'tool' }, { kind: 'compact' }];
     assert.equal(hasConversation(messages), false);

@@ -76,6 +76,7 @@
         activeListeners: [],     // unlisten functions for current session
         agentStarting:   false,  // omp still starting (post-update grace period); not an error
         startWaitSeq:    0,      // bumps per tab switch so a stale startup wait stops
+        beginStartupWait: null,  // set by session-switch per switch: enter "Starting agent…" + poll
       },
       seq: {
         msg:     0, // stable React keys for message bubbles

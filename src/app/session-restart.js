@@ -6,7 +6,8 @@
    History survives because omp persists turns to the session .jsonl and
    `--resume <file>` reloads them. Restarting without a session file would
    leave the UI showing a conversation omp no longer has, so that is only
-   allowed while the tab is still empty.
+   allowed while the tab is still empty. An empty tab never resumes (omp has
+   not written its session file yet), even if get_state already names one.
 
    plan() → { ok: true, resume: <path|null> }
           | { ok: false, reason: "no-session" | "busy" | "no-session-file" }
@@ -32,10 +33,13 @@
     if (!hasSession) return { ok: false, reason: "no-session" };
     // A restart would kill the running turn / background tasks.
     if (isStreaming || hasPendingAsyncWork) return { ok: false, reason: "busy" };
+    // A still-empty tab has nothing to keep, and omp only creates the .jsonl on
+    // the first turn: `get_state` reports a sessionFile that does not exist yet,
+    // so `--resume` of it dies at startup ("Session ... not found"). Start fresh.
+    if (!hasConversation(messages)) return { ok: true, resume: null };
     if (typeof sessionFile === "string" && sessionFile.trim()) {
       return { ok: true, resume: sessionFile };
     }
-    if (!hasConversation(messages)) return { ok: true, resume: null };
     return { ok: false, reason: "no-session-file" };
   }
 

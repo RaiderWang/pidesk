@@ -225,10 +225,13 @@
     async function needsRestart(id) {
       if (!window.__TAURI__ || !id || rt.conn.agentStarting) return false;
       const { invoke } = window.__TAURI__.core;
-      const running = await invoke("is_session_running", { sessionId: id }).catch(() => false);
-      if (running) return false;
+      // `starting` first (same order as session-switch.js `readStatus`): it is
+      // flipped off last, so a start finishing between the two reads shows up
+      // as running instead of "neither" — which would kill the fresh process.
       const starting = await invoke("is_session_starting", { sessionId: id }).catch(() => false);
-      return !starting;
+      if (starting) return false;
+      const running = await invoke("is_session_running", { sessionId: id }).catch(() => false);
+      return !running;
     }
 
     // ── RPC response handlers (composed by live/response-handlers.js) ─────────

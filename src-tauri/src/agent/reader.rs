@@ -1,31 +1,36 @@
-use std::collections::HashMap;
 use std::io::{BufRead, BufReader, ErrorKind};
 use std::process::{ChildStderr, ChildStdout};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use tauri::{AppHandle, Emitter};
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager};
 
-use super::inner::BridgeInner;
+use super::startup::{ExitInput, RespawnSpec};
+use super::AgentBridge;
 
 /// Hard cap on a single RPC line. Defends the reader thread from runaway
 /// agent output that could otherwise allocate unbounded memory.
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 
+/// Forward the child's stdout as `agent://line/{sid}` events; when it ends,
+/// hand the exit over to `AgentBridge::on_exit` (see `startup.rs`), which
+/// decides whether it is announced (`agent://exit/{sid}`), silently dropped
+/// (superseded process) or retried (died right after start).
 pub(super) fn spawn_stdout_reader(
-    sessions: Arc<Mutex<HashMap<String, BridgeInner>>>,
-    last_errors: Arc<Mutex<HashMap<String, String>>>,
     stderr_lines: Arc<Mutex<Vec<String>>>,
     sid: String,
     gen: u64,
+    spec: RespawnSpec,
     app: AppHandle,
     stdout: ChildStdout,
 ) {
     thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let line_event = format!("agent://line/{sid}");
-        let exit_event = format!("agent://exit/{sid}");
         let mut buf: Vec<u8> = Vec::with_capacity(8192);
-        let mut exit_reason = String::new();
+        let mut io_error: Option<String> = None;
+        let mut lines_seen = false;
+        let started = Instant::now();
 
         loop {
             buf.clear();
@@ -42,6 +47,7 @@ pub(super) fn spawn_stdout_reader(
                         "[omp/{sid}] dropped a stdout line that exceeded {MAX_LINE_BYTES} bytes; \
                          frontend will not see this RPC message"
                     );
+                    lines_seen = true;
                 }
                 Ok((_, false)) => {
                     // Strip trailing CR/LF.
@@ -51,58 +57,30 @@ pub(super) fn spawn_stdout_reader(
                     if buf.is_empty() {
                         continue;
                     }
+                    lines_seen = true;
                     let text = String::from_utf8_lossy(&buf).into_owned();
                     let _ = app.emit(&line_event, text);
                 }
                 Err(e) => {
-                    exit_reason = format!("stdout read error: {e}");
+                    io_error = Some(format!("stdout read error: {e}"));
                     break;
                 }
             }
         }
 
-        // Brief delay to give stderr reader thread time to drain trailing output
+        // Brief delay to give stderr reader thread time to drain trailing
+        // output. Taken before any lock: the exit decision must not sleep
+        // inside the `sessions` critical section.
         thread::sleep(std::time::Duration::from_millis(50));
 
-        // Process exited. Only remove our own map entry — if start_session
-        // already replaced this session with a fresh incarnation (higher
-        // generation), leave it alone.
-        let removed = sessions.lock().ok().and_then(|mut s| {
-            if s.get(&sid).is_some_and(|inner| inner.gen == gen) {
-                s.remove(&sid)
-            } else {
-                None
-            }
-        });
-
-        if exit_reason.is_empty() {
-            let stderr_tail = stderr_lines.lock().map_or_else(
-                |_| String::new(),
-                |lines| lines.join("\n").trim().to_string(),
-            );
-
-            let exit_status = removed
-                .and_then(|mut inner| inner.child.take())
-                .and_then(|mut c| c.try_wait().ok().flatten());
-
-            if !stderr_tail.is_empty() {
-                exit_reason = stderr_tail;
-            } else if let Some(status) = exit_status {
-                if !status.success() {
-                    exit_reason = format!("Process exited with status {status}");
-                }
-            }
-        }
-
-        if !exit_reason.is_empty() {
-            if let Ok(mut errs) = last_errors.lock() {
-                errs.insert(sid.clone(), exit_reason.clone());
-            }
-        }
-
-        // Empty payload = clean exit; non-empty = error reason. See the
-        // AgentBridge doc-comment for the full event contract.
-        let _ = app.emit(&exit_event, exit_reason);
+        let input = ExitInput {
+            io_error,
+            lines_seen,
+            lifetime: started.elapsed(),
+            stderr_lines: &stderr_lines,
+            spec: &spec,
+        };
+        app.state::<AgentBridge>().on_exit(&app, &sid, gen, &input);
     });
 }
 

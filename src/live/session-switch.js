@@ -56,7 +56,7 @@
 
       rt.conn.activeSessionId = id;
       rt.conn.agentStarting = false;
-      const waitSeq = ++rt.conn.startWaitSeq;
+      ++rt.conn.startWaitSeq; // a poll left over from the previous tab/switch ends here
 
       // Restore cached snapshot (preserves streaming messages) or start fresh
       if (fresh || !runtime.restore(id)) {
@@ -78,32 +78,19 @@
         rt.conn.startWaitSeq++;
         rt.conn.agentStarting = false;
         startQueues.delete(id);
+        loginInFlight.delete(id); // a login belongs to the process that just died
         state.agentError = (typeof reason === "string" && reason.trim()) || notRunningText();
       }
 
-      const { listen } = window.__TAURI__.event;
-      const ulLine = await listen(`agent://line/${id}`, ev => handleLine(ev.payload));
-      const ulExit = await listen(`agent://exit/${id}`, ev => {
-        const reason = (ev?.payload && String(ev.payload).trim()) || "";
-        console.warn(`[live] session '${id}' omp process exited${reason ? ": " + reason : ""}`);
-        setAgentFailure(reason);
-        settleInFlightActions({ aborted: true }); // pending compact card, open asks, ...
-        loginInFlight.delete(id); // the login died with the process
-        notify();
-      });
-      rt.conn.activeListeners = [ulLine, ulExit];
-
-      // Surface any cached startup error for this session. Tauri starts
-      // the default session in setup() before the frontend can attach
-      // listeners, so a spawn failure (e.g. omp not on PATH) would
-      // otherwise be invisible. session_status returns the cached error
-      // synchronously — no event timing race.
-      let waitForStartup = false;
       const invoke = (cmd) => window.__TAURI__.core.invoke(cmd, { sessionId: id });
       // Read order matters: the backend flips `starting` off *last* (after the
       // process is registered or the failure is cached), so once `starting`
       // reads false the other two are final. Reading it last could pair a stale
       // running=false with an already finished start and report a false failure.
+      // The opposite transition (running → starting, an early death being
+      // respawned) can still slip through this read; it is announced by
+      // `agent://starting` below, which turns any such false alarm back into
+      // "Starting agent…".
       const readStatus = async () => {
         const starting = window.AgentStartupWait
           ? await invoke("is_session_starting").catch(() => false)
@@ -112,6 +99,72 @@
         const error = await invoke("session_status");
         return { starting, running, error };
       };
+
+      // Events can arrive after awaits, once this tab is no longer the one
+      // these listeners were attached for: drop them then. `listeners` is the
+      // identity of this switch's listener set (null only while attaching).
+      let listeners = null;
+      const isLive = () =>
+        rt.conn.activeSessionId === id && (listeners === null || rt.conn.activeListeners === listeners);
+
+      // Show "Starting agent…" and poll until omp is up (or has finally failed).
+      // Used for the initial status read, `agent://starting` and an exit
+      // event that finds a respawn in flight.
+      function beginStartupWait() {
+        if (!window.AgentStartupWait) return;
+        state.agentError = null;
+        rt.conn.agentStarting = true;
+        const seq = ++rt.conn.startWaitSeq;
+        window.AgentStartupWait.waitUntilStarted({
+          query: () => readStatus().catch(() => ({ starting: true, running: false, error: null })),
+          isCurrent: () => isLive() && seq === rt.conn.startWaitSeq,
+          onRunning: () => onAgentStarted(),
+          onFailed: (reason) => {
+            setAgentFailure(reason);
+            notify();
+          },
+        });
+      }
+
+      // live.js `_send` uses it when a command meets "agent is starting".
+      rt.conn.beginStartupWait = () => { if (isLive() && !rt.conn.agentStarting) beginStartupWait(); };
+
+      const { listen } = window.__TAURI__.event;
+      const ulLine = await listen(`agent://line/${id}`, ev => handleLine(ev.payload));
+      const ulExit = await listen(`agent://exit/${id}`, async ev => {
+        const reason = (ev?.payload && String(ev.payload).trim()) || "";
+        console.warn(`[live] session '${id}' omp process exited${reason ? ": " + reason : ""}`);
+        // The event is only a hint (the process may already be replaced or
+        // respawning): look at the real state before declaring a failure.
+        let status = null;
+        try { status = await readStatus(); } catch { /* judge as stopped */ }
+        if (!isLive()) return; // another tab / switch took over meanwhile
+        const verdict = window.AgentExit.judge({ reason, status });
+        if (verdict.action === "ignore") return;
+        if (verdict.action === "wait") {
+          if (!rt.conn.agentStarting) beginStartupWait();
+          notify();
+          return;
+        }
+        setAgentFailure(verdict.error);
+        settleInFlightActions({ aborted: true }); // pending compact card, open asks, ...
+        notify();
+      });
+      // omp died right after start and is being respawned in the backend.
+      const ulStarting = await listen(`agent://starting/${id}`, () => {
+        if (!isLive()) return;
+        if (!rt.conn.agentStarting) beginStartupWait();
+        notify();
+      });
+      listeners = [ulLine, ulExit, ulStarting];
+      rt.conn.activeListeners = listeners;
+
+      // Surface any cached startup error for this session. Tauri starts
+      // the default session in setup() before the frontend can attach
+      // listeners, so a spawn failure (e.g. omp not on PATH) would
+      // otherwise be invisible. session_status returns the cached error
+      // synchronously — no event timing race.
+      let waitForStartup = false;
       try {
         const { starting, running: isRunning, error: startupError } = await readStatus();
         const startupMsg = typeof startupError === "string" ? startupError.trim() : "";
@@ -120,11 +173,11 @@
           setAgentFailure(startupMsg);
         } else if (isRunning) {
           state.agentError = null;
-        } else if (starting) {
+        } else if (starting || rt.conn.agentStarting) {
           // Right after an in-app update omp may still be coming up: wait for
           // it instead of flashing a "not running" error that clears itself.
-          state.agentError = null;
-          rt.conn.agentStarting = true;
+          // `rt.conn.agentStarting` covers `agent://starting` arriving while
+          // the status above was being read (the reads are not atomic).
           waitForStartup = true;
         } else {
           state.agentError = notRunningText();
@@ -134,15 +187,7 @@
       }
 
       if (waitForStartup) {
-        window.AgentStartupWait.waitUntilStarted({
-          query: () => readStatus().catch(() => ({ starting: true, running: false, error: null })),
-          isCurrent: () => rt.conn.activeSessionId === id && waitSeq === rt.conn.startWaitSeq,
-          onRunning: () => onAgentStarted(),
-          onFailed: (reason) => {
-            setAgentFailure(reason);
-            notify();
-          },
-        });
+        if (!rt.conn.agentStarting) beginStartupWait();
         notify();
         return;
       }

@@ -70,7 +70,7 @@ describe('live.js — agent start failure surfaces without a ghost bubble', () =
 
       const exitCb = Object.entries(handlers).find(([k]) => k.startsWith('agent://exit/'))?.[1];
       assert.equal(typeof exitCb, 'function');
-      exitCb({ payload: 'Process exited with status 1' });
+      await exitCb({ payload: 'Process exited with status 1' });
 
       assert.equal(state.agentError, 'Process exited with status 1');
       assert.equal(state.messages.length, before, 'no chat bubble should be added');

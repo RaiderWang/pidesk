@@ -63,6 +63,7 @@ function installTauri() {
   };
 }
 let listeners = {};
+// The exit handler re-reads the session status first (async); the mock reports "not running".
 const fireExit = (reason = '') => listeners[`agent://exit/${bridge.activeSessionId}`]({ payload: reason });
 
 let tabN = 0;
@@ -389,7 +390,7 @@ describe('login prompts keep window.prompt', () => {
       holdLogin();
       bridge.login('x');
       await tick();
-      fireExit('boom');
+      await fireExit('boom');
       ev(F19.text.input);
       assert.deepEqual(seen, []);
       assert.equal(asks().at(-1).mode, 'input');
@@ -400,7 +401,7 @@ describe('login prompts keep window.prompt', () => {
       const releaseOld = holdLogin();
       const old = bridge.login('x');
       await tick();
-      fireExit('boom');
+      await fireExit('boom');
       holdLogin(); // the new login stays in flight
       bridge.login('y');
       await tick();

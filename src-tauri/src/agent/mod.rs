@@ -11,18 +11,22 @@
 //!   `CREATE_NO_WINDOW` flag.
 //! - [`reader`] — stdout/stderr reader threads + bounded `read_until_capped`.
 //! - [`workspace`] — default (app-private) cwd for "no project" sessions.
+//! - [`startup`] — exit policy: superseded processes exit silently, a
+//!   process that dies right after start without output is respawned with a
+//!   backoff (lock order `sessions` → `starting` → `last_errors`).
 
 pub mod grace;
 mod inner;
 mod reader;
 pub mod spawn;
+mod startup;
 #[cfg(windows)]
 mod win_env;
 mod win_path;
 pub mod workspace;
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,6 +39,7 @@ use inner::BridgeInner;
 use reader::{spawn_stderr_reader, spawn_stdout_reader};
 pub use spawn::ensure_gui_path;
 use spawn::spawn_omp;
+use startup::RespawnSpec;
 
 /// Error reported by a grace-period attempt that was cancelled mid-spawn.
 const START_CANCELLED: &str = "start cancelled";
@@ -48,27 +53,35 @@ const START_CANCELLED: &str = "start cancelled";
 ///   normal process exit; non-empty contains a human-readable error
 ///   describing why the session ended (spawn failed, line truncated past
 ///   the safety cap, etc.). Frontends should treat any non-empty payload
-///   as an error reason to surface.
+///   as an error reason to surface. Only the *current* incarnation of a
+///   session reports; a replaced or stopped process ends silently.
+/// - `agent://starting/{session_id}` — empty payload: the process died right
+///   after start and is being respawned; the final outcome is either a
+///   `line` stream or an `exit` with the real reason.
 pub struct AgentBridge {
-    sessions: Arc<Mutex<HashMap<String, BridgeInner>>>,
+    sessions: Mutex<HashMap<String, BridgeInner>>,
     /// Cached spawn / startup errors keyed by `session_id`. Populated on
     /// `start_session` failure, cleared on success. `send` checks this
     /// when no live session is found so the frontend gets the *real*
     /// reason (e.g. "omp not on PATH") instead of a generic "session not
     /// found". Also exposed via the `session_status` Tauri command for
     /// proactive frontend queries.
-    last_errors: Arc<Mutex<HashMap<String, String>>>,
-    /// Sessions whose post-update grace-period start is still retrying.
-    starting: Mutex<HashSet<String>>,
+    last_errors: Mutex<HashMap<String, String>>,
+    /// Sessions whose start is still being retried (post-update grace period
+    /// or early-death respawn), each with the token of the start that owns
+    /// it. Only the owner may conclude or install; a stale retry that wakes
+    /// up after a newer start took the id over sees a different token.
+    starting: Mutex<HashMap<String, u64>>,
+    /// Source of both process generations and start tokens (unique).
     next_gen: AtomicU64,
 }
 
 impl AgentBridge {
     pub fn new() -> Self {
         Self {
-            sessions: Arc::new(Mutex::new(HashMap::new())),
-            last_errors: Arc::new(Mutex::new(HashMap::new())),
-            starting: Mutex::new(HashSet::new()),
+            sessions: Mutex::new(HashMap::new()),
+            last_errors: Mutex::new(HashMap::new()),
+            starting: Mutex::new(HashMap::new()),
             next_gen: AtomicU64::new(1),
         }
     }
@@ -97,7 +110,8 @@ impl AgentBridge {
         );
         // An explicit start supersedes any grace-period retry loop.
         self.set_starting(&session_id, false);
-        self.spawn_and_install(&session_id, &cwd_path, resume, &app, false)
+        let spec = RespawnSpec::fresh(cwd_path.into_owned(), resume);
+        self.spawn_and_install(&session_id, spec, &app, false)
             .inspect_err(|e| self.cache_error(&session_id, e.clone()))
     }
 
@@ -114,7 +128,7 @@ impl AgentBridge {
     ) {
         let bridge = app.state::<Self>();
         bridge.clear_error(&session_id);
-        bridge.set_starting(&session_id, true);
+        let token = bridge.begin_starting(&session_id);
         let app = app.clone();
         thread::spawn(move || {
             let bridge = app.state::<Self>();
@@ -124,41 +138,39 @@ impl AgentBridge {
             );
             let began = Instant::now();
             let result = grace::retry_with_grace(
-                || bridge.spawn_and_install(&session_id, &cwd_path, resume.as_deref(), &app, true),
+                // Fresh spec per attempt: the early-death retry budget starts
+                // at the attempt that actually spawned, not at the grace start.
+                || {
+                    let mut spec = RespawnSpec::fresh(cwd_path.clone(), resume.as_deref());
+                    spec.start_token = token;
+                    bridge.spawn_and_install(&session_id, spec, &app, true)
+                },
                 || began.elapsed(),
                 |delay| {
                     thread::sleep(delay);
-                    bridge.is_starting(&session_id)
+                    bridge.owns_start(&session_id, token)
                 },
             );
-            bridge.finish_grace(&session_id, result);
+            bridge.finish_grace(&session_id, token, result);
         });
     }
 
-    /// Conclude a grace-period start. Runs under the `starting` lock so a
-    /// reader that sees the id no longer starting also sees the final
-    /// outcome: a failure is cached *before* the id leaves the set, and a
-    /// successful install already happened. If an explicit start/stop took
-    /// the id over (it is no longer in the set), this stale outcome is dropped.
-    fn finish_grace(&self, session_id: &str, result: Result<(), String>) {
-        let Ok(mut set) = self.starting.lock() else {
-            return;
-        };
-        if !set.contains(session_id) {
-            return;
-        }
+    /// Conclude a grace-period start. A success needs nothing: the install
+    /// already left `starting` in the same critical section (and the id may
+    /// legitimately be `starting` again for a *newer* respawn by now). A
+    /// failure is cached before the id leaves `starting`; if a newer start
+    /// or a stop took the id over (token mismatch), the outcome is dropped.
+    fn finish_grace(&self, session_id: &str, token: u64, result: Result<(), String>) {
         if let Err(e) = result {
-            eprintln!("[pidesk] session '{session_id}' did not start within grace: {e}");
-            self.cache_error(session_id, e);
+            self.fail_start(session_id, token, e);
         }
-        set.remove(session_id);
     }
 
-    /// Whether a freshly spawned child may be registered. Grace-period
-    /// attempts (`require_starting`) must still be wanted: a `stop_session`,
-    /// `stop_all` or explicit `start_session` since the last check cancels them.
-    fn may_install(&self, session_id: &str, require_starting: bool) -> bool {
-        !require_starting || self.is_starting(session_id)
+    /// Whether a freshly spawned child may be registered. Attempts of a
+    /// pending start (`require_starting`) must still own it: a `stop_session`,
+    /// `stop_all` or any newer start since the last check cancels them.
+    fn may_install(&self, session_id: &str, require_starting: bool, token: u64) -> bool {
+        !require_starting || self.owns_start(session_id, token)
     }
 
     /// Spawn omp and register it as `session_id`, replacing any previous
@@ -166,15 +178,21 @@ impl AgentBridge {
     /// decide whether a failure is final. With `require_starting` the
     /// install is re-validated under the sessions lock and a cancelled
     /// attempt kills its child instead of registering it.
+    ///
+    /// `spec` also travels with the reader thread so an early death can be
+    /// respawned (see `startup.rs`). A respawn (`retries_used > 0`) only
+    /// installs into a *vacant* slot: if anything registered the id since the
+    /// dead process was removed, the respawn is stale and is cancelled. A
+    /// `require_starting` install leaves `starting` in the same critical
+    /// section, so the id is never observed as neither starting nor running.
     fn spawn_and_install(
         &self,
         session_id: &str,
-        cwd_path: &Path,
-        resume: Option<&str>,
+        spec: RespawnSpec,
         app: &AppHandle,
         require_starting: bool,
     ) -> Result<(), String> {
-        let mut child = spawn_omp(cwd_path, resume)?;
+        let mut child = spawn_omp(&spec.cwd, spec.resume.as_deref())?;
         let stdin = child.stdin.take().expect("stdin piped");
         let stdout = child.stdout.take().expect("stdout piped");
         let stderr = child.stderr.take().expect("stderr piped");
@@ -188,7 +206,13 @@ impl AgentBridge {
                 .sessions
                 .lock()
                 .map_err(|_| "lock poisoned".to_string())?;
-            if self.may_install(session_id, require_starting) {
+            let stale_respawn = spec.retries_used > 0 && s.contains_key(session_id);
+            if !stale_respawn && self.may_install(session_id, require_starting, spec.start_token) {
+                if require_starting {
+                    if let Ok(mut starting) = self.starting.lock() {
+                        starting.remove(session_id);
+                    }
+                }
                 Some(s.insert(
                     session_id.to_owned(),
                     BridgeInner {
@@ -228,11 +252,10 @@ impl AgentBridge {
 
         let stderr_lines = Arc::new(Mutex::new(Vec::new()));
         spawn_stdout_reader(
-            self.sessions.clone(),
-            self.last_errors.clone(),
             stderr_lines.clone(),
             session_id.to_owned(),
             gen,
+            spec,
             app.clone(),
             stdout,
         );
@@ -240,24 +263,43 @@ impl AgentBridge {
         Ok(())
     }
 
-    /// True while a grace-period start for `session_id` is still retrying.
+    /// True while a start for `session_id` (grace period or early-death
+    /// respawn) is still being retried.
     pub fn is_starting(&self, session_id: &str) -> bool {
         self.starting
             .lock()
-            .is_ok_and(|set| set.contains(session_id))
+            .is_ok_and(|set| set.contains_key(session_id))
     }
 
-    /// Add/remove `session_id` from the starting set. Returns whether the
-    /// set changed (i.e. for `false`: it *was* starting).
-    fn set_starting(&self, session_id: &str, starting: bool) -> bool {
-        let Ok(mut set) = self.starting.lock() else {
-            return false;
-        };
-        if starting {
-            set.insert(session_id.to_owned())
-        } else {
-            set.remove(session_id)
+    /// Mark `session_id` as starting under a fresh token, superseding any
+    /// earlier start of the same id. Returns the token its owner must present.
+    fn begin_starting(&self, session_id: &str) -> u64 {
+        let token = self.next_gen.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut set) = self.starting.lock() {
+            set.insert(session_id.to_owned(), token);
         }
+        token
+    }
+
+    /// Whether the start identified by `token` still owns `session_id`.
+    fn owns_start(&self, session_id: &str, token: u64) -> bool {
+        self.starting
+            .lock()
+            .is_ok_and(|set| set.get(session_id) == Some(&token))
+    }
+
+    /// `true`: [`begin_starting`](Self::begin_starting) (token discarded);
+    /// `false`: cancel whatever start is pending. Returns whether the set
+    /// changed (i.e. for `false`: it *was* starting).
+    fn set_starting(&self, session_id: &str, starting: bool) -> bool {
+        if starting {
+            let had = self.is_starting(session_id);
+            self.begin_starting(session_id);
+            return !had;
+        }
+        self.starting
+            .lock()
+            .is_ok_and(|mut set| set.remove(session_id).is_some())
     }
 
     /// Check if a session process is currently registered and active.
@@ -392,93 +434,4 @@ impl Drop for AgentBridge {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn starting_flag_tracks_set_and_clear() {
-        let bridge = AgentBridge::new();
-        assert!(!bridge.is_starting("a"));
-        assert!(bridge.set_starting("a", true));
-        assert!(bridge.is_starting("a"));
-        assert!(!bridge.is_starting("b"));
-        assert!(bridge.set_starting("a", false));
-        assert!(!bridge.is_starting("a"));
-        // Clearing something that was never starting reports no change,
-        // which is how a grace thread detects it was superseded.
-        assert!(!bridge.set_starting("a", false));
-    }
-
-    #[test]
-    fn send_reports_starting_before_generic_not_found() {
-        let bridge = AgentBridge::new();
-        assert_eq!(
-            bridge.send("a", "{}"),
-            Err("session 'a' not found".to_string())
-        );
-        bridge.set_starting("a", true);
-        assert_eq!(bridge.send("a", "{}"), Err("agent is starting".to_string()));
-        bridge.set_starting("a", false);
-        bridge.cache_error("a", "boom".to_string());
-        assert_eq!(bridge.send("a", "{}"), Err("boom".to_string()));
-    }
-
-    #[test]
-    fn finish_grace_failure_caches_error_before_clearing_starting() {
-        let bridge = AgentBridge::new();
-        bridge.set_starting("a", true);
-        bridge.finish_grace("a", Err("no omp".to_string()));
-        assert!(!bridge.is_starting("a"));
-        assert_eq!(bridge.last_error("a"), Some("no omp".to_string()));
-    }
-
-    #[test]
-    fn finish_grace_success_clears_starting_without_error() {
-        let bridge = AgentBridge::new();
-        bridge.set_starting("a", true);
-        bridge.finish_grace("a", Ok(()));
-        assert!(!bridge.is_starting("a"));
-        assert_eq!(bridge.last_error("a"), None);
-    }
-
-    #[test]
-    fn finish_grace_drops_a_superseded_outcome() {
-        let bridge = AgentBridge::new();
-        // An explicit start/stop already took the id over.
-        bridge.set_starting("a", true);
-        bridge.stop_session("a");
-        bridge.finish_grace("a", Err("stale".to_string()));
-        assert_eq!(bridge.last_error("a"), None);
-        assert!(!bridge.is_starting("a"));
-    }
-
-    #[test]
-    fn may_install_requires_a_pending_start_only_for_grace_attempts() {
-        let bridge = AgentBridge::new();
-        assert!(bridge.may_install("a", false));
-        assert!(!bridge.may_install("a", true));
-        bridge.set_starting("a", true);
-        assert!(bridge.may_install("a", true));
-        bridge.stop_session("a");
-        assert!(!bridge.may_install("a", true));
-    }
-
-    #[test]
-    fn stop_all_cancels_pending_starts() {
-        let bridge = AgentBridge::new();
-        bridge.set_starting("a", true);
-        bridge.set_starting("b", true);
-        bridge.stop_all();
-        assert!(!bridge.is_starting("a"));
-        assert!(!bridge.is_starting("b"));
-        assert!(!bridge.may_install("a", true));
-    }
-
-    #[test]
-    fn stop_session_cancels_a_pending_start() {
-        let bridge = AgentBridge::new();
-        bridge.set_starting("a", true);
-        bridge.stop_session("a");
-        assert!(!bridge.is_starting("a"));
-    }
-}
+mod tests;
