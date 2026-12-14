@@ -103,6 +103,7 @@ loadScript('app/model-probe.js');
 loadScript('app/updater.js');
 loadScript('app/appearance.js');
 loadScript('app/lan-error-hint.js');
+loadScript('app/agent-exit.js');
 
 // ── Re-export everything placed on window by the source scripts ────────────
 

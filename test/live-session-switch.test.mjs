@@ -104,8 +104,8 @@ describe('session-switch — preparation', () => {
     assert.deepEqual(pendingSetModel, []);
     assert.equal(torn, 2);
     assert.equal(rt.conn.activeSessionId, 's2');
-    assert.equal(rt.conn.activeListeners.length, 2);
-    assert.deepEqual([...handlers.keys()], ['agent://line/s2', 'agent://exit/s2']);
+    assert.equal(rt.conn.activeListeners.length, 3);
+    assert.deepEqual([...handlers.keys()], ['agent://line/s2', 'agent://exit/s2', 'agent://starting/s2']);
   });
 });
 
@@ -174,6 +174,29 @@ describe('session-switch — process status', () => {
     assert.equal(rt.conn.agentStarting, false);
   });
 
+  it('a failed startup wait forgets the login of the dead process', async () => {
+    status = { starting: true, running: false, error: null };
+    await lastSwitch();
+    assert.ok(login.has('s2'));
+    waitOpts.onFailed('spawn failed');
+    assert.ok(!login.has('s2'));
+  });
+
+  it('agent://starting arriving while the status is read is not overwritten by "not running"', async () => {
+    status = { starting: false, running: false, error: null };
+    const realInvoke = globalThis.__TAURI__.core.invoke;
+    globalThis.__TAURI__.core.invoke = async (cmd, args) => {
+      // The early death is announced between the `starting` and `running` reads.
+      if (cmd === 'is_session_running') handlers.get('agent://starting/s2')({ payload: '' });
+      return realInvoke(cmd, args);
+    };
+    await lastSwitch();
+    assert.equal(state.agentError, null);
+    assert.equal(rt.conn.agentStarting, true);
+    assert.ok(waitOpts, 'one startup poll');
+    assert.ok(!log.includes('initFetch'), 'no fetch against a process that is gone');
+  });
+
   it('the startup wait is stale once another switch happened', async () => {
     status = { starting: true, running: false, error: null };
     await lastSwitch();
@@ -195,8 +218,9 @@ describe('session-switch — listeners', () => {
 
   it('agent://exit: records the reason, settles actions, forgets the login, notifies', async () => {
     await lastSwitch();
+    status = { starting: false, running: false, error: null };
     log.length = 0;
-    handlers.get('agent://exit/s2')({ payload: 'crashed' });
+    await handlers.get('agent://exit/s2')({ payload: 'crashed' });
     assert.equal(state.agentError, 'crashed');
     assert.equal(state.isStreaming, false);
     assert.deepEqual(log[0], ['settle', { aborted: true }]);
@@ -206,7 +230,91 @@ describe('session-switch — listeners', () => {
 
   it('agent://exit with an empty payload falls back to the generic error', async () => {
     await lastSwitch();
-    handlers.get('agent://exit/s2')({ payload: '' });
+    status = { starting: false, running: false, error: null };
+    await handlers.get('agent://exit/s2')({ payload: '' });
     assert.match(state.agentError, /not running/);
+  });
+
+  it('agent://exit with an empty payload prefers the cached backend error over the generic text', async () => {
+    await lastSwitch();
+    status = { starting: false, running: false, error: ' spawn failed ' };
+    await handlers.get('agent://exit/s2')({ payload: '' });
+    assert.equal(state.agentError, 'spawn failed');
+  });
+
+  it('agent://exit of a replaced process is ignored while a new one runs', async () => {
+    await lastSwitch();
+    state.agentError = null;
+    log.length = 0;
+    await handlers.get('agent://exit/s2')({ payload: '' });
+    assert.equal(state.agentError, null);
+    assert.equal(state.isStreaming, true, 'the live turn is not aborted');
+    assert.ok(!log.some(e => Array.isArray(e) && e[0] === 'settle'));
+    assert.ok(login.has('s2'));
+  });
+
+  it('agent://exit while a respawn is in flight shows "starting", not an error', async () => {
+    await lastSwitch();
+    status = { starting: true, running: false, error: null };
+    await handlers.get('agent://exit/s2')({ payload: '' });
+    assert.equal(state.agentError, null);
+    assert.equal(rt.conn.agentStarting, true);
+    assert.ok(waitOpts, 'startup poll started');
+    assert.ok(!log.some(e => Array.isArray(e) && e[0] === 'settle'));
+  });
+
+  it('a late agent://exit does not hit the tab that took over', async () => {
+    await lastSwitch();
+    status = { starting: false, running: false, error: null };
+    log.length = 0;
+    const pending = handlers.get('agent://exit/s2')({ payload: 'old crash' });
+    rt.conn.activeSessionId = 's3'; // the user switched while the status was read
+    await pending;
+    assert.equal(state.agentError, null);
+    assert.ok(!log.some(e => Array.isArray(e) && e[0] === 'settle'));
+    assert.ok(login.has('s2'));
+  });
+
+  it('a late agent://exit after a re-switch of the same tab is dropped too', async () => {
+    await lastSwitch();
+    status = { starting: false, running: false, error: null };
+    const pending = handlers.get('agent://exit/s2')({ payload: 'old crash' });
+    rt.conn.activeListeners = []; // a newer switch replaced this listener set
+    await pending;
+    assert.equal(state.agentError, null);
+  });
+
+  it('agent://starting enters the startup wait once', async () => {
+    await lastSwitch();
+    assert.equal(rt.conn.agentStarting, false);
+    handlers.get('agent://starting/s2')({ payload: '' });
+    assert.equal(rt.conn.agentStarting, true);
+    assert.equal(state.agentError, null);
+    assert.equal(log.at(-1), 'notify');
+    const first = waitOpts;
+    waitOpts = null;
+    handlers.get('agent://starting/s2')({ payload: '' });
+    assert.equal(waitOpts, null, 'already waiting: no second poll');
+    assert.ok(first);
+  });
+
+  it('agent://starting clears a false "not running" error', async () => {
+    status = { starting: false, running: false, error: null };
+    await lastSwitch();
+    assert.match(state.agentError, /not running/);
+    handlers.get('agent://starting/s2')({ payload: '' });
+    assert.equal(state.agentError, null);
+    assert.equal(rt.conn.agentStarting, true);
+  });
+
+  it('exposes beginStartupWait for live.js _send, scoped to the live tab', async () => {
+    await lastSwitch();
+    assert.equal(typeof rt.conn.beginStartupWait, 'function');
+    rt.conn.beginStartupWait();
+    assert.equal(rt.conn.agentStarting, true);
+    rt.conn.agentStarting = false;
+    rt.conn.activeSessionId = 's3';
+    rt.conn.beginStartupWait();
+    assert.equal(rt.conn.agentStarting, false);
   });
 });

@@ -136,6 +136,21 @@ describe('live.js — restartActiveSession', () => {
     }
   });
 
+  it('an empty tab whose get_state already names a session file restarts fresh (file not written yet)', async () => {
+    try {
+      const state = await openTab();
+      state.rpcState = { sessionFile: SESSION_FILE };
+      state.messages = [];
+      calls.length = 0;
+
+      assert.deepEqual(await bridge.restartActiveSession(), { ok: true });
+      assert.equal(starts().length, 1);
+      assert.equal(starts()[0].args.resume, undefined, 'no --resume of a file omp has not created');
+    } finally {
+      globalThis.window.__TAURI__ = prevTauri;
+    }
+  });
+
   describe('saved model prefs after the respawn', () => {
     const PREFS = { modelId: 'tab-b-model', modelProvider: 'prov-b', thinkingLevel: 'high' };
     const rpc = (model, extra = {}) => ({

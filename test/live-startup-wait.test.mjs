@@ -39,7 +39,13 @@ function mockTauri(status, { afterRead } = {}) {
   globalThis.window.__TAURI__ = {
     core: {
       invoke: async (name, args) => {
-        calls.push({ name, args });
+        const call = { name, args, rejected: false };
+        calls.push(call);
+        // `status.sendError`: the backend refuses writes (e.g. "agent is starting").
+        if (name === 'send_command' && status.sendError) {
+          call.rejected = true;
+          throw status.sendError;
+        }
         let out = null;
         if (name === 'is_session_starting') out = status.starting;
         else if (name === 'is_session_running') out = status.running;
@@ -58,9 +64,10 @@ function mockTauri(status, { afterRead } = {}) {
   return { calls, handlers };
 }
 
+/** send_command payloads that were actually accepted by the backend. */
 const sent = (calls, type) =>
   calls
-    .filter((c) => c.name === 'send_command')
+    .filter((c) => c.name === 'send_command' && !c.rejected)
     .map((c) => JSON.parse(c.args.json))
     .filter((m) => !type || m.type === type);
 
@@ -142,6 +149,108 @@ describe('live.js — grace-period startup wait', () => {
       assert.equal(state.agentError, null, 'no false "not running" banner');
     } finally {
       await bridge.closeSession('wait-race');
+      globalThis.window.__TAURI__ = prev;
+    }
+  });
+
+  it('a prompt that meets "agent is starting" (early-death respawn) is queued, not swallowed', async () => {
+    const prev = globalThis.window.__TAURI__;
+    const status = { starting: false, running: true, error: null, sendError: null };
+    const { calls } = mockTauri(status);
+    try {
+      await bridge.resumeSession({ id: 'respawn-ok', title: 'w', path: 'C:\\x\\respawn-ok.jsonl' });
+      const state = bridge.getState();
+      assert.equal(state.agentError, null);
+      // omp died right after start; the backend respawns it. The frontend has
+      // not heard (no agent://starting yet) when the user sends.
+      status.running = false;
+      status.starting = true;
+      status.sendError = 'agent is starting';
+      const ok = await bridge.send('hello during respawn');
+      assert.equal(ok, true, 'queued counts as handed over');
+      assert.equal(sent(calls, 'prompt').length, 0, 'nothing reached omp yet');
+      assert.equal(bridge.getState().agentError, null, 'not an error');
+
+      status.sendError = null;
+      status.starting = false;
+      status.running = true;
+      await sleep(700);
+
+      const types = sent(calls).map((m) => m.type);
+      const prompts = sent(calls, 'prompt');
+      assert.equal(prompts.length, 1, 'delivered exactly once');
+      assert.equal(prompts[0].message, 'hello during respawn');
+      assert.ok(types.indexOf('get_state') < types.indexOf('prompt'));
+    } finally {
+      await bridge.closeSession('respawn-ok');
+      globalThis.window.__TAURI__ = prev;
+    }
+  });
+
+  it('a respawn that finally fails drops the queued prompt and surfaces the real error', async () => {
+    const prev = globalThis.window.__TAURI__;
+    const status = { starting: false, running: true, error: null, sendError: null };
+    const { calls } = mockTauri(status);
+    try {
+      await bridge.resumeSession({ id: 'respawn-fail', title: 'w', path: 'C:\\x\\respawn-fail.jsonl' });
+      status.running = false;
+      status.starting = true;
+      status.sendError = 'agent is starting';
+      assert.equal(await bridge.send('doomed'), true);
+
+      status.starting = false;
+      status.error = 'omp: bad models.yml';
+      await sleep(700);
+
+      assert.equal(bridge.getState().agentError, 'omp: bad models.yml');
+      assert.equal(sent(calls, 'prompt').length, 0);
+    } finally {
+      await bridge.closeSession('respawn-fail');
+      globalThis.window.__TAURI__ = prev;
+    }
+  });
+
+  it('a send that is refused for another reason is still reported as lost', async () => {
+    const prev = globalThis.window.__TAURI__;
+    const status = { starting: false, running: true, error: null, sendError: null };
+    mockTauri(status);
+    try {
+      await bridge.resumeSession({ id: 'send-lost', title: 'w', path: 'C:\\x\\send-lost.jsonl' });
+      status.sendError = 'session not found';
+      assert.equal(await bridge.send('x'), false);
+      assert.equal(bridge.getState().agentError, 'session not found');
+    } finally {
+      status.sendError = null;
+      await bridge.closeSession('send-lost');
+      globalThis.window.__TAURI__ = prev;
+    }
+  });
+
+  it('setModel reads starting before running, so a start finishing between the reads is not killed', async () => {
+    const prev = globalThis.window.__TAURI__;
+    const status = { starting: false, running: true, error: null };
+    let flipped = false;
+    const { calls } = mockTauri(status, {
+      afterRead: (name) => {
+        // The first status read of the check sees the old state; the start
+        // completes right after it.
+        if (!flipped && (name === 'is_session_starting' || name === 'is_session_running')) {
+          flipped = true;
+          status.starting = false;
+          status.running = true;
+        }
+      },
+    });
+    try {
+      await bridge.resumeSession({ id: 'order-model', title: 'w', path: 'C:\\x\\order-model.jsonl' });
+      const startsBefore = calls.filter((c) => c.name === 'start_session').length;
+      status.starting = true;
+      status.running = false;
+      flipped = false;
+      await bridge.setModel({ provider: 'p', id: 'm' });
+      assert.equal(calls.filter((c) => c.name === 'start_session').length, startsBefore, 'fresh process left alone');
+    } finally {
+      await bridge.closeSession('order-model');
       globalThis.window.__TAURI__ = prev;
     }
   });

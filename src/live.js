@@ -339,14 +339,27 @@
       }
       return Promise.resolve(true);
     }
+    const sid = rt.conn.activeSessionId;
     return window.__TAURI__.core
-      .invoke("send_command", { sessionId: rt.conn.activeSessionId, json: JSON.stringify(cmd) })
+      .invoke("send_command", { sessionId: sid, json: JSON.stringify(cmd) })
       .then(() => true)
       .catch(e => {
-        console.error("[live] send error:", e);
         const errMsg = (e && typeof e === "string") ? e : (e?.message || String(e));
-        // Grace-period start in progress: not a failure (the wait owns the outcome).
-        if (errMsg === "agent is starting") return true;
+        // omp is (re)starting and the frontend had not heard yet (an early death
+        // being respawned, `agent://starting` still in flight): hold the command
+        // for the startup wait instead of dropping it — and enter that wait if
+        // the event has not already. A false return tells callers it was lost.
+        if (errMsg === "agent is starting") {
+          if (rt.conn.activeSessionId !== sid || !window.AgentStartupWait) return false;
+          if (!window.AgentStartupWait.enqueue(_startQueues, sid, cmd)) {
+            console.warn("[live] startup queue full; dropping", cmd?.type);
+            return false;
+          }
+          rt.conn.beginStartupWait?.();
+          notify();
+          return true;
+        }
+        console.error("[live] send error:", e);
         if (errMsg && !state.agentError) {
           state.agentError = errMsg;
           notify();
