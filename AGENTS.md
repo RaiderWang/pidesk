@@ -94,7 +94,7 @@ Trigger: 6th major component in one file, or 4th unrelated concern in one Rust m
 - RPC `response` dispatch (`live/response-handlers.js` `handleResponse`) order is load-bearing: (1) `pendingResponses` id correlation first (resolve/reject), (2) `always` handlers (compact, set_model failure), (3) generic `!success` drop, (4) `success` table. Moving a branch across these steps hangs `_sendWithResponse` until its timeout or loses compact/`set_model` failure handling. Tables use own-key lookup (`command` comes off the wire).
 - Frameless window via DWM: `decorations: false` + `platform.css` strips outer padding/shadow under `.tauri-native`. CSS uses `color-mix(in oklab, …)` — needs WebView2 ≥ 101.
 - Strict CSP: `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; …`. Asset protocol disabled. `tauri-plugin-shell` deliberately removed. Don't add CDN tags or `convertFileSrc()` without revisiting both.
-- Thinking levels are RPC-driven. Cycle = `cycle_thinking_level` (response carries new level). Set = `set_thinking_level`. Valid: `off | minimal | low | medium | high | xhigh`. Never invent fallbacks like `auto`/`extended` — RPC silently ignores them.
+- Thinking levels are RPC-driven. Cycle = `cycle_thinking_level` (response carries new level). Set = `set_thinking_level`. Valid: `off | minimal | low | medium | high | xhigh | max | persistent` (which of them a model offers comes from `get_state.thinkingLevels` on 19.6+; `auto`/`inherit` appear in that list but are never sent). Never invent fallbacks like `auto`/`extended` — RPC silently ignores them.
 - No CDN dependencies. React/ReactDOM/Babel/marked/hljs are vendored. App must work offline.
 
 ## Code style
