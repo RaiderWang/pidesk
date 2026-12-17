@@ -1,10 +1,12 @@
 {
-  "_note": "Hand-written HTML in the shape omp 19.x `ask` sends as extension_ui_request { method: 'form', html }. Re-check against frames captured from a live omp 19.7.0 (phase 4 of the 19.7.0 upgrade plan).",
+  "_note": "Hand-written HTML in the shape omp 19.x `ask` sends as extension_ui_request { method: 'form', html }. Re-check against frames captured from a live omp 19.7.0 (phase 4 of the 19.7.0 upgrade plan). `deckMixed` (cards beside a named field) is never asked by real omp — its deckProblems rejects it — and only exercises PiDesk's defensive rendering.",
   "forms": {
     "radio": "<form><fieldset><legend>Which database?</legend><label><input type=\"radio\" name=\"db\" value=\"pg\" checked> PostgreSQL</label><label><input type=\"radio\" name=\"db\" value=\"mysql\"> MySQL</label><label><input type=\"radio\" name=\"db\" value=\"sqlite\"> SQLite</label></fieldset></form>",
     "checkbox": "<form><p>Which features?</p><label><input type=\"checkbox\" name=\"feat\" value=\"auth\"> Auth</label><label><input type=\"checkbox\" name=\"feat\" value=\"cache\" checked> Cache</label><label><input type=\"checkbox\" name=\"feat\" value=\"queue\"> Queue</label></form>",
     "mixed": "<form><input type=\"hidden\" name=\"ticket\" value=\"T-42\"><fieldset><legend>Setup</legend><label for=\"env\">Environment</label><select id=\"env\" name=\"env\" required><option value=\"\">Choose…</option><option value=\"dev\">Development</option><option value=\"prod\">Production</option></select><label>Replicas <input type=\"number\" name=\"replicas\" min=\"1\" max=\"5\" value=\"2\"></label><label>Notes<textarea name=\"notes\" placeholder=\"anything else\"></textarea></label><label>Token <input type=\"password\" name=\"token\"></label></fieldset></form>",
     "deck": "<form><booldeck yes=\"Ship it\" no=\"Hold\"><card name=\"go1\"><p>Deploy to staging?</p></card><card name=\"go2\"><p>Run the migration?</p></card></booldeck></form>",
+    "deckAlt": "<form><booldeck><card name=\"logo\"><img src=\"data:image/png;base64,AAAA\" alt=\"\"><img src=\"data:image/png;base64,BBBB\" alt=\"Ship the new logo\"></card></booldeck></form>",
+    "deckMixed": "<form><label>Notes <input name=\"notes\"></label><booldeck><card name=\"go\"><p>Deploy?</p></card></booldeck></form>",
     "unsafe": "<form><script>alert(1)</script><p onclick=\"x()\">See <a href=\"https://evil.example/x\">docs</a></p><img src=\"https://evil.example/a.png\" alt=\"remote\"><img src=\"data:image/png;base64,AAAA\" alt=\"inline\"><label>Name <input name=\"n\" onfocus=\"x()\"></label></form>"
   }
 }

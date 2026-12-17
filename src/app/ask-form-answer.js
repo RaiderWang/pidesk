@@ -5,8 +5,9 @@
    Draft (lives in React state only, never in a bubble or snapshot)
      { values: { [fieldIdx]: string | string[] | null },   // text: string; array choice: string[];
                                                             // single choice: option value or null
-       others: { [fieldIdx]: { active, text } } }           // only fields with `other`
-   Keys are indexes into `form.fields` (not names) so same-named fields never clash.
+       others: { [fieldIdx]: { active, text } },            // only fields with `other`
+       cards:  { [cardIdx]: true | false | null } }         // <booldeck> verdicts (ask-form-cards.js)
+   Keys are indexes into `form.fields` / `form.cards` (not names) so same-named fields never clash.
 
    What omp's `parseFormDialogResponse` accepts (and so what buildData emits)
      - only declared control names (hidden inputs are NOT echoed: omp merges them itself);
@@ -20,11 +21,11 @@
 
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory(require("./ask-form-spans.js"), require("./ask-form-fields.js"));
+    module.exports = factory(require("./ask-form-spans.js"), require("./ask-form-fields.js"), require("./ask-form-cards.js"));
   } else {
-    root.AskFormAnswer = factory(root.AskFormSpans, root.AskFormFields);
+    root.AskFormAnswer = factory(root.AskFormSpans, root.AskFormFields, root.AskFormCards);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function (Spans, F) {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (Spans, F, Cards) {
   "use strict";
 
   const isText = (f) => f.kind === "text";
@@ -42,7 +43,7 @@
       values[i] = F.isArrayChoice(f) ? checked : (checked[0] ?? null);
       if (f.other) others[i] = { active: false, text: "" };
     });
-    return { values, others };
+    return { values, others, cards: Cards.defaultCards(form) };
   }
 
   /** Submitted value of field `i`, or undefined when it contributes nothing (omp's `choiceValue`/`textValue`). */
@@ -67,7 +68,7 @@
       const v = fieldValue(f, i, draft);
       if (f.name && v !== undefined) entries.set(f.name, v);
     });
-    return Object.fromEntries(entries);
+    return { ...Object.fromEntries(entries), ...Cards.cardData(form, draft) };
   }
 
   function compilePattern(pattern) {
@@ -151,7 +152,7 @@
    */
   function summarize(form, draft) {
     const q = questions(form);
-    return form.fields.map((f, i) => {
+    const fieldRows = form.fields.map((f, i) => {
       const masked = isText(f) && f.type === "password";
       const v = fieldValue(f, i, draft);
       const list = v === undefined ? [] : (Array.isArray(v) ? v : [v]).map(String);
@@ -159,6 +160,7 @@
       const empty = shown.every(s => s === "");
       return { label: q.get(f) ?? f.name, values: masked ? [] : shown.filter(s => s !== ""), masked: masked && !empty, empty };
     });
+    return [...fieldRows, ...Cards.cardSummary(form, draft)];
   }
 
   /**

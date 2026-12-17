@@ -27,8 +27,17 @@
     // The ask ended (tool end / abort / exit): drop the handshake and settle any
     // bubble still waiting — 18.x never sends `cancel` on a timeout.
     // `aborted`: abort / process exit / tool error — a click still in flight never got a result.
-    function finalizeAsks({ aborted = false } = {}) {
+    // `timedOutDetails`: the ask tool's `details` when omp reports `timedOut` — settled first, while
+    // the form bubble is still live (finalize closes it), so a timeout never reads as a cancel.
+    function finalizeAsks({ aborted = false, timedOutDetails = null } = {}) {
       handshake = null;
+      if (timedOutDetails) {
+        const AFA = window.AskFormAnswer;
+        const settled = window.AskModel.settleTimedOut(
+          state.messages, timedOutDetails, (form) => AFA.summarize(form, AFA.defaultDraft(form)),
+        );
+        if (settled !== state.messages) state.messages = settled;
+      }
       const next = window.AskModel.finalize(state.messages, { aborted });
       if (next !== state.messages) state.messages = next;
     }

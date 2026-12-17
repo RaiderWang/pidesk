@@ -214,11 +214,26 @@ describe('events-tool — ask tool', () => {
 
     start('ask1', 'ask');
     end('ask1', { toolName: 'ask' });
-    assert.deepEqual(finalized, [{ aborted: false }]);
+    assert.deepEqual(finalized, [{ aborted: false, timedOutDetails: null }]);
 
     start('ask2', 'ask');
     end('ask2', { toolName: 'ask', isError: true });
-    assert.deepEqual(finalized.at(-1), { aborted: true });
+    assert.deepEqual(finalized.at(-1), { aborted: true, timedOutDetails: null });
+  });
+
+  it('hands omp\'s `details.timedOut` to finalizeAsks — only for a clean end', () => {
+    const details = { answers: [], timedOut: true };
+    start('ask4', 'ask');
+    end('ask4', { toolName: 'ask', result: { details } });
+    assert.deepEqual(finalized.at(-1), { aborted: false, timedOutDetails: details });
+
+    start('ask5', 'ask');
+    end('ask5', { toolName: 'ask', isError: true, result: { details } });
+    assert.deepEqual(finalized.at(-1), { aborted: true, timedOutDetails: null }, 'an errored end is never a timeout');
+
+    start('ask6', 'ask');
+    end('ask6', { toolName: 'ask', result: { details: { answers: [] } } });
+    assert.equal(finalized.at(-1).timedOutDetails, null);
   });
 
   it('end frame without toolName still finalises when the card was an ask', () => {

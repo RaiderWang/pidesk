@@ -12,7 +12,7 @@ function AskTextBody({ msg, onAnswer, onCancel }) {
   // A validation re-ask arrives as a new bubble, but reset on id anyway.
   React.useEffect(() => { setValue(msg.prefill ?? ""); }, [msg.id]);
 
-  const st = msg.state ?? (msg.cancelled ? "cancelled" : msg.answered ? "answered" : "open");
+  const st = window.AskModel.bubbleState(msg);
   const open = st === "open";
   const area = window.AskModel.textInputKind(msg) === "area";
 

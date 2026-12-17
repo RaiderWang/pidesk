@@ -392,8 +392,9 @@ describe('known-key spot-checks', () => {
   });
 
   it('ask form keys resolve in en and zh-CN; every error code the logic emits has a message', () => {
-    const plain = ['required', 'other', 'otherPlaceholder', 'noAnswer', 'cardsUnsupported', 'submitSkipAll',
-      'image', 'diagram', 'unsupported'];
+    const plain = ['required', 'other', 'otherPlaceholder', 'noAnswer', 'submitSkipAll',
+      'image', 'diagram', 'unsupported', 'skip', 'cardSkipped', 'timedOutDefaults', 'timedOutUnanswered',
+      'timeoutHint'];
     const errors = ['required', 'selectOne', 'number', 'min', 'max', 'minLength', 'maxLength', 'email', 'url',
       'pattern', 'otherInvalid'];
     const keys = [...plain.map(k => `ask.form.${k}`), ...errors.map(k => `ask.form.error.${k}`)];
@@ -412,6 +413,7 @@ describe('known-key spot-checks', () => {
       ['ask.form.error.minLength', { n: 4 }, '4'], ['ask.form.error.maxLength', { n: 5 }, '5'],
       ['ask.form.error.pattern', { pattern: '[a-z]+' }, '[a-z]+'],
       ['ask.form.imageAlt', { alt: 'logo' }, 'logo'], ['ask.form.diagramAlt', { alt: 'flow' }, 'flow'],
+      ['ask.form.timeoutHint', { s: 30 }, '30'],
     ];
     for (const locale of ['en', 'zh-CN']) {
       setLocale(locale);
@@ -422,6 +424,17 @@ describe('known-key spot-checks', () => {
       }
     }
     setLocale('en');
+  });
+
+  it('chat.timedOut badge resolves in en and zh-CN', () => {
+    setLocale('en');
+    const en = t('chat.timedOut');
+    setLocale('zh-CN');
+    const zh = t('chat.timedOut');
+    setLocale('en');
+    assert.notEqual(en, 'chat.timedOut');
+    assert.notEqual(zh, 'chat.timedOut');
+    assert.notEqual(zh, en);
   });
 
   it('thinking mode and model reasoning keys resolve in en and zh-CN', () => {

@@ -27,7 +27,7 @@ before(() => {
   env = createReactEnv();
   env.loadJsx([
     'design/chat/ask-select.jsx', 'design/chat/ask-text-input.jsx',
-    'design/chat/ask-form-blocks.jsx', 'design/chat/ask-form-choice.jsx',
+    'design/chat/ask-form-blocks.jsx', 'design/chat/ask-form-deck.jsx', 'design/chat/ask-form-choice.jsx',
     'design/chat/ask-form-text.jsx', 'design/chat/ask-form.jsx', 'design/chat/ask-bubble.jsx',
   ]);
 });
@@ -249,13 +249,96 @@ describe('AskFormBody — states', () => {
 });
 
 describe('AskFormBody — cards and blocks', () => {
-  it('cards-only form: read-only cards, a notice, and a "skip all" submit', () => {
+  it('cards-only form: Yes/No/Skip per card, all skipped by default, a "skip all" submit', () => {
     show(FORMS.deck);
     assert.ok(env.text().includes('Deploy to staging?'));
-    assert.ok(env.text().includes('not supported'));
+    assert.ok(!env.text().includes('not supported'));
     assert.equal(env.q('input, select, textarea').length, 0);
+    assert.deepEqual(env.q('.ask-form-card-actions button').map(b => b.textContent),
+      ['Ship it', 'Hold', 'Skip', 'Ship it', 'Hold', 'Skip']);
+    assert.deepEqual(env.q('.ask-form-card-actions button').map(b => b.getAttribute('aria-pressed')),
+      ['false', 'false', 'true', 'false', 'false', 'true']);
     env.click(button('Submit (skip all)'));
     assert.equal(answers.length, 1);
+    assert.deepEqual(lastDraft().cards, { 0: null, 1: null });
+  });
+
+  it('only Skip carries the neutral modifier, so the accent is left to real Yes/No answers', () => {
+    show(FORMS.deck);
+    const skips = env.q('.ask-form-card-actions button').filter(b => b.classList.contains('ask-card-skip'));
+    assert.deepEqual(skips.map(b => b.textContent), ['Skip', 'Skip']);
+    const btns = env.q('.ask-form-card-actions button');
+    env.click(btns[0]);
+    const after = env.q('.ask-form-card-actions button');
+    assert.ok(after[0].classList.contains('selected') && !after[0].classList.contains('ask-card-skip'));
+    assert.ok(!after[2].classList.contains('selected'), 'Skip drops its selected look once answered');
+  });
+
+  it('picking a verdict records it, re-clicking returns to skip, and the submit label follows', () => {
+    show(FORMS.deck);
+    const btns = () => env.q('.ask-form-card-actions button');
+    env.click(btns()[0]); // card 1: Ship it
+    env.click(btns()[4]); // card 2: Hold
+    assert.ok(button('Submit') && !button('Submit (skip all)'), 'a verdict makes it a real submit');
+    env.click(btns()[4]); // Hold again → skip
+    assert.ok(button('Submit') && !button('Submit (skip all)'), 'card 1 is still answered');
+    env.click(btns()[0]); // Ship it again → skip: nothing answered any more
+    assert.ok(button('Submit (skip all)'));
+    env.click(btns()[0]);
+    env.click(btns()[4]);
+    env.click(button('Submit'));
+    assert.deepEqual(lastDraft().cards, { 0: true, 1: false });
+  });
+
+  it('editing a field keeps the card verdicts (and the reverse)', () => {
+    show(FORMS.deckMixed);
+    env.click(button('Yes'));
+    const input = env.q('input')[0];
+    env.type(input, 'hello');
+    env.click(button('Submit'));
+    assert.equal(lastDraft().cards[0], true, 'card survived the field edit');
+    assert.equal(lastDraft().values[0], 'hello');
+  });
+
+  it('cards are locked while pending and an unnamed card has no buttons', () => {
+    show(FORMS.deck, { state: 'pending' });
+    assert.ok(env.q('.ask-form-card-actions button').every(b => b.disabled));
+    show('<form><booldeck><card>no name</card><card name="a">A?</card></booldeck></form>');
+    assert.equal(env.q('.ask-form-card').length, 1);
+  });
+
+  it('a settled card form shows its summary with skipped cards marked', () => {
+    const b = bubble(FORMS.deck);
+    const summary = globalThis.AskFormAnswer.summarize(b.form, { ...globalThis.AskFormAnswer.defaultDraft(b.form), cards: { 0: true, 1: null } });
+    show(FORMS.deck, { state: 'answered', answered: true, summary });
+    assert.ok(env.text().includes('Ship it'));
+    assert.ok(env.text().includes('(skipped)'));
+    assert.ok(!env.text().includes('(no answer)'));
+  });
+
+  it('a timed-out form: badge, defaults summary when submitted, "no answer" otherwise', () => {
+    const b = bubble(FORMS.radio);
+    const summary = globalThis.AskFormAnswer.summarize(b.form, globalThis.AskFormAnswer.defaultDraft(b.form));
+    show(FORMS.radio, { state: 'timedOut', timedOut: true, submitted: true, summary });
+    assert.ok(env.text().includes('timed out'));
+    assert.ok(env.text().includes('submitted with the default values'));
+    assert.ok(env.text().includes('PostgreSQL'));
+    assert.equal(env.q('input, button').length, 0, 'no controls once settled');
+    show(FORMS.radio, { state: 'timedOut', timedOut: true, submitted: false, summary: null });
+    assert.ok(env.text().includes('no answer was given'));
+    setLocale('zh-CN');
+    show(FORMS.radio, { state: 'timedOut', timedOut: true, submitted: true, summary });
+    assert.ok(env.text().includes('已超时'));
+    assert.ok(env.text().includes('已按默认值提交'));
+  });
+
+  it('an open form with a timeout shows a static hint in whole seconds', () => {
+    show(FORMS.radio, { timeout: 30000 });
+    assert.ok(env.text().includes('Times out after 30s'));
+    show(FORMS.radio, { timeout: 1500 });
+    assert.ok(env.text().includes('Times out after 2s'));
+    show(FORMS.radio, { timeout: null });
+    assert.ok(!env.text().includes('Times out'));
   });
 
   it('shows inline data:image only; remote and file images become a text placeholder', () => {

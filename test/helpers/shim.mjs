@@ -79,6 +79,7 @@ loadScript('app/tool-target.js');
 loadScript('app/ask-form-spans.js');
 loadScript('app/ask-form-fields.js');
 loadScript('app/ask-form-parse.js');
+loadScript('app/ask-form-cards.js');
 loadScript('app/ask-form-answer.js');
 loadScript('app/ask-model.js');
 loadScript('app/ask-answer.js');

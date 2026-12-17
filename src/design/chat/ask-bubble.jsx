@@ -8,7 +8,7 @@
 const { Icon: _AskIcon, AskSelectBody: _AskB_Select, AskTextBody: _AskB_Text, AskFormBody: _AskB_Form } = window;
 
 function AskBubble({ msg, idx, highlighted, onAnswer, onCancel }) {
-  const st = msg.state ?? (msg.cancelled ? "cancelled" : msg.answered ? "answered" : "open");
+  const st = window.AskModel.bubbleState(msg);
   const text = msg.mode === "input" || msg.mode === "editor";
   const tt = (key, fallback) => (window.t ? window.t(key, null, fallback) : fallback);
 
@@ -27,6 +27,11 @@ function AskBubble({ msg, idx, highlighted, onAnswer, onCancel }) {
           {st === "answered" && (
             <span className="chip" style={{ color: "var(--accent)", borderColor: "color-mix(in oklab, var(--accent) 30%, var(--line))" }}>
               {tt("chat.answered", "answered")}
+            </span>
+          )}
+          {st === "timedOut" && (
+            <span className="chip" style={{ color: "var(--amber)", borderColor: "color-mix(in oklab, var(--amber) 30%, var(--line))" }}>
+              {tt("chat.timedOut", "timed out")}
             </span>
           )}
           {st === "cancelled" && (

@@ -245,3 +245,41 @@ describe('planForm / AskAnswer.planAnswer (form mode)', () => {
     assert.deepEqual(plan.frames, [{ data: {} }]);
   });
 });
+
+describe('<booldeck> cards in the draft', () => {
+  const bubbleOf = (form) => M.buildFromForm({ id: 'f1', timeout: 30000 }, form, '10:00');
+
+  it('defaultDraft starts every card skipped; buildData adds the answered ones as booleans', () => {
+    const f = parse(FORMS.deck);
+    assert.deepEqual(A.defaultDraft(f).cards, { 0: null, 1: null });
+    const d = withDraft(f, (x) => { x.cards[0] = true; x.cards[1] = false; });
+    assert.deepEqual(A.buildData(f, d), { go1: true, go2: false });
+    d.cards[1] = null;
+    assert.deepEqual(A.buildData(f, d), { go1: true }, 'skipped → key omitted, never null');
+  });
+
+  it('a draft without `cards` (older shape) still builds, validates and summarises', () => {
+    const f = parse(FORMS.deckMixed);
+    const d = { values: { 0: 'x' }, others: {} };
+    assert.deepEqual(A.buildData(f, d), { notes: 'x' });
+    assert.deepEqual(A.validate(f, d), {});
+    assert.equal(A.summarize(f, d).length, 2);
+  });
+
+  it('cards never block a submit; the summary lists fields first, then flagged card rows', () => {
+    const f = parse(FORMS.deckMixed);
+    const d = withDraft(f, (x) => { x.cards[0] = true; x.values[0] = 'hi'; });
+    assert.deepEqual(A.validate(f, d), {});
+    const rows = A.summarize(f, d);
+    assert.equal(rows[0].card, undefined);
+    assert.deepEqual(rows[1], { label: 'Deploy?', values: ['Yes'], masked: false, empty: false, card: true });
+  });
+
+  it('planForm sends the verdicts once and keeps them out of nothing but the structured summary', () => {
+    const f = parse(FORMS.deck);
+    const d = withDraft(f, (x) => { x.cards[0] = true; });
+    const plan = AA.planAnswer(bubbleOf(f), { formDraft: d });
+    assert.deepEqual(plan.frames, [{ data: { go1: true } }]);
+    assert.deepEqual(plan.patch.summary.map(r => [r.label, r.empty]), [['Deploy to staging?', false], ['Run the migration?', true]]);
+  });
+});
