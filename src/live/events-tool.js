@@ -4,7 +4,8 @@
    log buffers, Agent Hub task tracking and the activity sparkline log.
    Registers window._Live.EventsTool; load after runtime.js and todo-phases.js.
    Depends on window.ToolTarget (app/tool-target.js) for the display target and
-   window.FsActivity (app/fs-activity.js) to bump `rt.seq.fsEpoch` on file-writing tools. */
+   window.FsActivity (app/fs-activity.js) to bump `rt.seq.fsEpoch` on file-writing tools, and
+   window.AskResultMask (app/ask-result-mask.js) to mask typed passwords in the ask tool log. */
 (function () {
   "use strict";
   window._Live = window._Live || {};
@@ -124,11 +125,13 @@
         const prev = state.toolLogs[ev.toolCallId];
         const details = ev.result?.details;
         let finalLines = prev.lines;
+        // omp echoes a submitted ask form (typed passwords included) in the result text.
+        const secretNames = prev.tool === "ask" ? window.AskResultMask.passwordNames(state.messages) : [];
         if (details?.output) {
-          finalLines = String(details.output).split("\n");
+          finalLines = window.AskResultMask.maskText(String(details.output), secretNames).split("\n");
           if (finalLines.length > 2000) finalLines = finalLines.slice(-2000);
         } else if (ev.result?.content?.[0]?.text) {
-          finalLines = String(ev.result.content[0].text).split("\n");
+          finalLines = window.AskResultMask.maskText(String(ev.result.content[0].text), secretNames).split("\n");
           if (finalLines.length > 2000) finalLines = finalLines.slice(-2000);
         }
         state.toolLogs = {

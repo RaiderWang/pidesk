@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A password typed into an omp `ask` form no longer shows up in plain text in the Tool Log**: omp echoes the submitted answers back in the tool result (`"secret": "…"`), and PiDesk stored that text for the Tool Log dialog and the tab snapshot. The value of every `<input type="password">` is now replaced by `••••••` before it is stored.
 - **A saved `xhigh` / `persistent` thinking level was reset to `low`** when the model list loaded, a model was switched, or omp reported a level change before PiDesk knew the model's levels; the default `off / low / medium / high` list is now only a fallback and never overwrites your choice.
 - **Logging in with Google AI Ultra (`google-ai-ultra`)** is now recognised as an OAuth login in Manage Models (the "API Key shadows your OAuth login" hint and the OAuth defaults).
 
