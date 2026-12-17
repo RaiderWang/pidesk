@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Support for omp 19.1+ `ask` forms**: newer omp sends the agent's questions as one HTML form. PiDesk now renders it in the chat (single/multiple choice with an "Other" answer, text/number/email/url/password/textarea fields, dropdowns, images and tables), checks required fields and limits before sending, and masks passwords in the answered summary. Forms with nothing to answer are cancelled with a notice instead of hanging the turn. Older omp versions keep working as before.
+
 ### Fixed
 
 - **Restarting omp after changing models on a still-empty tab always failed with "Agent process (omp) is not running"** (Retry then worked): omp only writes the session `.jsonl` on the first turn, but the restart still asked it to `--resume` the file it had reported, so it exited with `Session "…" not found`. An empty tab now restarts as a fresh session; only tabs with a conversation resume their file.

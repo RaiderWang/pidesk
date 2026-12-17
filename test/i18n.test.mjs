@@ -391,6 +391,39 @@ describe('known-key spot-checks', () => {
     });
   });
 
+  it('ask form keys resolve in en and zh-CN; every error code the logic emits has a message', () => {
+    const plain = ['required', 'other', 'otherPlaceholder', 'noAnswer', 'cardsUnsupported', 'submitSkipAll',
+      'image', 'diagram', 'unsupported'];
+    const errors = ['required', 'selectOne', 'number', 'min', 'max', 'minLength', 'maxLength', 'email', 'url',
+      'pattern', 'otherInvalid'];
+    const keys = [...plain.map(k => `ask.form.${k}`), ...errors.map(k => `ask.form.error.${k}`)];
+    setLocale('en');
+    const en = keys.map(k => t(k));
+    setLocale('zh-CN');
+    const zh = keys.map(k => t(k));
+    keys.forEach((k, i) => {
+      assert.notEqual(en[i], k, `en ${k} defined`);
+      assert.notEqual(zh[i], k, `zh ${k} defined`);
+      assert.notEqual(zh[i], en[i], `zh ${k} is translated`);
+    });
+    // Placeholders interpolate in both locales.
+    const params = [
+      ['ask.form.error.min', { min: 3 }, '3'], ['ask.form.error.max', { max: 9 }, '9'],
+      ['ask.form.error.minLength', { n: 4 }, '4'], ['ask.form.error.maxLength', { n: 5 }, '5'],
+      ['ask.form.error.pattern', { pattern: '[a-z]+' }, '[a-z]+'],
+      ['ask.form.imageAlt', { alt: 'logo' }, 'logo'], ['ask.form.diagramAlt', { alt: 'flow' }, 'flow'],
+    ];
+    for (const locale of ['en', 'zh-CN']) {
+      setLocale(locale);
+      for (const [k, p, needle] of params) {
+        const out = t(k, p);
+        assert.ok(out.includes(needle), `${locale} ${k} interpolates → ${out}`);
+        assert.ok(!/\{\w+\}/.test(out), `${locale} ${k} leaves no raw placeholder`);
+      }
+    }
+    setLocale('en');
+  });
+
   it('thinking mode and model reasoning keys resolve in en and zh-CN', () => {
     setLocale('en');
     assert.equal(t('composer.thinkingUnsupported'), 'Thinking mode is not supported by current model');

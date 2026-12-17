@@ -1,7 +1,8 @@
 /* live/events-ui.js — `custom` (todo edits) and `extension_ui_request` events,
    plus everything that touches ask bubbles and the "Other" handshake.
 
-   Pure ask logic lives in app/ask-model.js + app/ask-answer.js. The "Other"
+   Pure ask logic lives in app/ask-model.js + app/ask-answer.js (+ app/ask-form-*.js for
+   omp 19.x `form` requests). The "Other"
    handshake is a private variable of this module: other code (tab switch, tool
    end, abort, get_state, undo, new_session, closing the last tab) can only call
    finalizeAsks() / resetHandshake() / answerAsk(). It is never part of a snapshot.
@@ -70,6 +71,32 @@
       }
     }
 
+    /**
+     * `form` request: parse the html into an AST bubble. A form we cannot show (html missing,
+     * DOM error, nothing to answer) must still be answered — omp waits on it — so it is
+     * cancelled, which makes omp abort the turn; tell the user why instead of failing silently.
+     */
+    function onForm(ev) {
+      handshake = null;
+      let form = null;
+      try {
+        form = typeof ev.html === "string" && ev.html.trim() ? window.AskFormParse.parse(ev.html) : null;
+      } catch (e) {
+        console.error("[live] ask form parse failed:", e);
+      }
+      if (!form || !window.AskFormParse.isAnswerable(form)) {
+        send({ type: "extension_ui_response", id: ev.id, cancelled: true });
+        const text = window.t ? window.t("ask.form.unsupported") : "This question form could not be displayed, so it was cancelled and this turn was stopped.";
+        state.messages = [
+          ...state.messages,
+          window.NoticeBubble.make(text, window.timeNow(), state.model?.name ?? null),
+        ];
+        notify();
+        return;
+      }
+      pushAskBubble(window.AskModel.buildFromForm(ev, form, window.timeNow()));
+    }
+
     function onExtensionUiRequest(ev) {
       // URL to open in the system browser (e.g. OAuth auth page).
       if (ev.method === "open_url") {
@@ -122,6 +149,11 @@
         // A select means the server did NOT enter input/editor: any armed handshake is stale.
         handshake = null;
         pushAskBubble(window.AskModel.buildFromSelect(ev, window.timeNow()));
+        return;
+      }
+      // omp >= 19.1: the whole ask is ONE html form (see app/ask-form-*.js).
+      if (ev.method === "form") {
+        onForm(ev);
         return;
       }
       // Agent cancelled a pending UI request (e.g. turn aborted while waiting for input).

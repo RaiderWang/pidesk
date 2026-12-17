@@ -9,7 +9,7 @@
                 follow-up `input`/`editor` request ("Other" two-step), else null
 
    payload: `{ value }` | `{ custom }` | `{ clearOther: true }`
-          | `{ text }` (input/editor) | `{ cancelled: true }`
+          | `{ text }` (input/editor) | `{ formDraft }` (form) | `{ cancelled: true }`
 
    Returns null for anything that must not be sent (bubble not `open`, value
    not offered by the server, blank custom text, no otherRow…): sending a
@@ -22,11 +22,11 @@
 
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./ask-form-answer.js"));
   } else {
-    root.AskAnswer = factory();
+    root.AskAnswer = factory(root.AskFormAnswer);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (AskFormAnswer) {
   "use strict";
 
   const state = (m) => m.state ?? (m.cancelled ? "cancelled" : m.answered ? "answered" : "open");
@@ -78,6 +78,8 @@
     if (payload.cancelled) {
       return { frames: [{ cancelled: true }], handshake: null, patch: { state: "cancelled", cancelled: true } };
     }
+    // omp 19.x HTML form: payload `{ formDraft }` (cancel is handled above, like every mode).
+    if (bubble.mode === "form") return AskFormAnswer.planForm(bubble, payload);
     if (bubble.mode === "input" || bubble.mode === "editor") {
       return "text" in payload ? planText(bubble, payload.text) : null;
     }

@@ -1,0 +1,100 @@
+/* ask-form.css — omp 19.x HTML `ask` form (chat/ask-form*.jsx).
+   Loaded right after ask.css, which it builds on (.ask-other-input, .ask-submit, .ask-hint…).
+   No Chromium-only features: plain flex, color-mix (already required app-wide), no :has(). */
+
+.ask-form { display: flex; flex-direction: column; gap: 10px; margin-top: 2px; }
+.ask-form-locked { opacity: 0.65; }
+
+.ask-form-section { display: flex; flex-direction: column; gap: 8px; }
+.ask-form-section.is-fieldset {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: 10px 12px;
+}
+.ask-form-section-title,
+.ask-form-heading { font-size: var(--d-text); font-weight: 600; color: var(--fg); }
+.ask-form-text {
+  font-size: var(--d-text-sm);
+  color: var(--fg-2);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-sp-code { font-family: var(--font-mono); font-size: 0.92em; background: var(--bg-elevated); padding: 0 4px; border-radius: 4px; }
+.ask-sp-strong { font-weight: 600; }
+.ask-sp-em { font-style: italic; }
+.ask-sp-mark { background: color-mix(in oklab, var(--amber) 30%, transparent); border-radius: 2px; }
+
+.ask-form-list { margin: 0; padding-left: 20px; font-size: var(--d-text-sm); color: var(--fg-2); line-height: 1.5; }
+.ask-form-pre {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  font-family: var(--font-mono);
+  font-size: var(--d-text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ask-form-table-wrap { overflow-x: auto; }
+.ask-form-table { border-collapse: collapse; font-size: var(--d-text-sm); color: var(--fg-2); }
+.ask-form-table th,
+.ask-form-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.ask-form-table th { background: var(--bg-elevated); color: var(--fg); font-weight: 600; }
+.ask-form-img { max-width: 100%; max-height: 280px; object-fit: contain; border-radius: var(--r-2); align-self: flex-start; }
+.ask-form-media {
+  font-size: var(--d-text-sm);
+  color: var(--fg-4);
+  border: 1px dashed var(--line-bright);
+  border-radius: var(--r-2);
+  padding: 6px 10px;
+}
+
+.ask-form-field { display: flex; flex-direction: column; gap: 6px; }
+.ask-form-label { font-size: var(--d-text-sm); color: var(--fg); font-weight: 500; }
+.ask-form-req { color: var(--rose); margin-left: 3px; }
+.ask-form-req-lone { align-self: flex-start; }
+
+.ask-form-opts { display: flex; flex-direction: column; gap: 4px; }
+.ask-form-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--d-text-sm);
+  color: var(--fg-2);
+  cursor: pointer;
+  padding: 3px 0;
+}
+.ask-form-opt input[type="radio"],
+.ask-form-opt input[type="checkbox"] { accent-color: var(--accent); flex: none; margin: 0; }
+.ask-form-opt.is-disabled { opacity: 0.45; cursor: default; }
+.ask-form-opt-label { overflow-wrap: anywhere; }
+.ask-form-other-pick { display: flex; align-items: center; gap: 8px; flex: none; cursor: pointer; }
+.ask-form-other .ask-other-input { flex: 1; min-width: 0; }
+/* ask.css gives .ask-other-input `flex: 1` for its horizontal row; in this column the main axis is
+   vertical, so reset it (percentage flex-basis on a column item is a WKWebKit height-collapse risk). */
+.ask-form-field > .ask-other-input { flex: none; }
+
+/* Dropdown: option rows are drawn by the OS; give them explicit colors so a dark theme
+   never ends up white-on-white (WebView2) or black-on-black. */
+.ask-form-select { appearance: auto; max-width: 100%; }
+.ask-form-select option { background: var(--bg-input); color: var(--fg); }
+
+.ask-invalid { border-color: var(--rose); }
+.ask-form-error { font-size: var(--d-text-sm); color: var(--rose); }
+
+.ask-form-cards { display: flex; flex-direction: column; gap: 6px; }
+.ask-form-card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  padding: 8px 12px;
+  opacity: 0.8;
+}
+
+.ask-form-summary { display: flex; flex-direction: column; gap: 4px; }
+.ask-form-sum-row { display: flex; gap: 10px; font-size: var(--d-text-sm); align-items: baseline; }
+.ask-form-sum-q { color: var(--fg-3); flex: none; max-width: 40%; overflow-wrap: anywhere; }
+.ask-form-sum-a { color: var(--accent); min-width: 0; }

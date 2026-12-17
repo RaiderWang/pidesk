@@ -8,13 +8,14 @@
  * Run: node --test test/live-ask.test.mjs
  */
 
-import { describe, it, before, beforeEach, afterEach } from 'node:test';
+import { describe, it, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
 import './helpers/shim.mjs';
 import { loadLive } from './helpers/load-live.mjs';
+import { installDomParser, uninstallDomParser } from './helpers/dom.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = join(HERE, '../src');
@@ -80,7 +81,8 @@ const responses = () => rpc.filter(c => c.type === 'extension_ui_response');
 const toolStart = (id = 'tc-ask') => ev({ type: 'tool_execution_start', toolCallId: id, toolName: 'ask', args: {} });
 const toolEnd = (id = 'tc-ask', name = 'ask') => ev({ type: 'tool_execution_end', toolCallId: id, toolName: name, result: {} });
 
-before(() => installTauri());
+before(() => { installTauri(); installDomParser(); }); // events-ui parses `form` html with the global DOMParser
+after(() => uninstallDomParser());
 beforeEach(async () => {
   rpc = [];
   rpcHandlers = {};
@@ -424,6 +426,132 @@ describe('login prompts keep window.prompt', () => {
       assert.deepEqual(seen, []);
       assert.equal(asks().at(-1).mode, 'input');
     });
+  });
+});
+
+describe('19.x html form frames', () => {
+  const FORMS = JSON.parse(readFileSync(join(HERE, 'fixtures', 'ask-form-19.7.json'), 'utf-8')).forms;
+  const formFrame = (html, id = 'form-1', extra = {}) => ({ type: 'extension_ui_request', id, method: 'form', html, timeout: 30000, ...extra });
+  const notices = () => msgs().filter(m => m.notice);
+  const AFA = () => globalThis.AskFormAnswer;
+  const draftOf = (bubble, set = () => {}) => { const d = AFA().defaultDraft(bubble.form); set(d); return d; };
+
+  it('builds a form bubble after the tool card, without keeping the raw html', () => {
+    ev(formFrame(FORMS.radio));
+    toolStart();
+    assert.deepEqual(kinds(), ['tool:ask', 'ask']);
+    const b = asks()[0];
+    assert.equal(b.mode, 'form');
+    assert.equal(b.orphan, false);
+    assert.equal(b.timeout, 30000);
+    assert.equal(b.form.fields[0].name, 'db');
+    assert.ok(!JSON.stringify(b).includes('<fieldset'), 'ev.html is not stored on the bubble');
+  });
+
+  it('submit sends { data } once, parks the bubble as pending, tool end settles it answered', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    bridge.answerAsk('form-1', { formDraft: draftOf(asks()[0]) });
+    assert.deepEqual(responses().map(r => [r.id, r.data]), [['form-1', { db: 'pg' }]]);
+    assert.equal(asks()[0].state, 'pending');
+    bridge.answerAsk('form-1', { formDraft: draftOf(asks()[0]) });
+    assert.equal(responses().length, 1, 'a pending bubble cannot be submitted twice');
+    toolEnd();
+    assert.equal(asks()[0].state, 'answered');
+    assert.equal(asks()[0].summary[0].values[0], 'PostgreSQL');
+  });
+
+  it('an invalid draft sends nothing and leaves the bubble open', () => {
+    toolStart();
+    ev(formFrame(FORMS.mixed)); // required <select> still on its placeholder
+    bridge.answerAsk('form-1', { formDraft: draftOf(asks()[0]) });
+    assert.equal(responses().length, 0);
+    assert.equal(asks()[0].state, 'open');
+  });
+
+  it('a tool error after submit (omp rejected the payload) cancels the pending bubble', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    bridge.answerAsk('form-1', { formDraft: draftOf(asks()[0]) });
+    ev({ type: 'tool_execution_end', toolCallId: 'tc-ask', toolName: 'ask', isError: true, result: {} });
+    assert.equal(asks()[0].state, 'cancelled');
+  });
+
+  it('cancel sends { cancelled: true }; a server cancel frame cancels the bubble too', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio, 'f-a'));
+    bridge.answerAsk('f-a', { cancelled: true });
+    assert.deepEqual(responses().map(r => [r.id, r.cancelled]), [['f-a', true]]);
+    assert.equal(asks()[0].state, 'cancelled');
+    ev(formFrame(FORMS.radio, 'f-b'));
+    ev({ type: 'extension_ui_request', id: 'c1', method: 'cancel', targetId: 'f-b' });
+    assert.equal(asks().at(-1).state, 'cancelled');
+  });
+
+  it('password input never reaches the bubble, the summary or the message list', () => {
+    toolStart();
+    ev(formFrame(FORMS.mixed));
+    const b = asks()[0];
+    const idx = (n) => b.form.fields.findIndex(f => f.name === n);
+    const d = draftOf(b, (x) => { x.values[idx('env')] = 'dev'; x.values[idx('token')] = 'hunter2-secret'; });
+    bridge.answerAsk('form-1', { formDraft: d });
+    assert.equal(responses()[0].data.token, 'hunter2-secret', 'sent once, to omp');
+    assert.ok(!JSON.stringify(msgs()).includes('hunter2-secret'), 'not kept in state.messages');
+    toolEnd();
+    assert.ok(!JSON.stringify(bridge.getState()).includes('hunter2-secret'));
+  });
+
+  it('a cards-only form is answerable: submit sends an empty data object', () => {
+    toolStart();
+    ev(formFrame(FORMS.deck));
+    assert.equal(asks().length, 1);
+    bridge.answerAsk('form-1', { formDraft: draftOf(asks()[0]) });
+    assert.deepEqual(responses()[0].data, {});
+  });
+
+  for (const [label, frame] of [
+    ['missing html', { ...formFrame('x'), html: undefined }],
+    ['non-string html', { ...formFrame('x'), html: { a: 1 } }],
+    ['blank html', formFrame('   ')],
+    ['hidden-only form', formFrame('<form><input type="hidden" name="h" value="1"></form>')],
+    ['text-only form', formFrame('<p>nothing to answer</p>')],
+  ]) {
+    it(`unusable form (${label}): cancelled so omp does not hang, with a notice and no bubble`, () => {
+      ev(frame);
+      assert.deepEqual(responses().map(r => [r.id, r.cancelled]), [['form-1', true]]);
+      assert.equal(asks().length, 0);
+      assert.equal(notices().length, 1);
+    });
+  }
+
+  it('a DOM failure is contained the same way', () => {
+    const saved = globalThis.DOMParser;
+    globalThis.DOMParser = class { parseFromString() { throw new Error('boom'); } };
+    const noise = console.error;
+    console.error = () => {};
+    try {
+      ev(formFrame(FORMS.radio));
+    } finally {
+      console.error = noise;
+      globalThis.DOMParser = saved;
+    }
+    assert.equal(responses()[0].cancelled, true);
+    assert.equal(notices().length, 1);
+  });
+
+  it('form and select requests coexist; a form never arms the Other handshake', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    ev(F19.text.input);
+    assert.equal(responses().length, 0, 'an input after a form is a normal bubble');
+    assert.deepEqual(asks().map(a => a.mode), ['form', 'input']);
+  });
+
+  it('leaving the tab abandons nothing it should not: tool end cancels an untouched form', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    toolEnd();
+    assert.equal(asks()[0].state, 'cancelled');
   });
 });
 

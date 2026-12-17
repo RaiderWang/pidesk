@@ -8,12 +8,13 @@
  * Run: node --test test/live-events-ui.test.mjs
  */
 
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
 import './helpers/shim.mjs';
+import { installDomParser, uninstallDomParser } from './helpers/dom.mjs';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '../src');
 for (const rel of ['live/defaults.js', 'live/runtime.js', 'live/todo-phases.js', 'live/events-ui.js']) {
@@ -212,6 +213,49 @@ describe('events-ui — custom todo events', () => {
   it('todo event without phases does not notify', () => {
     ui.handlers.custom({ type: 'custom', customType: 'todo', data: { phases: [] } });
     assert.equal(notified, 0);
+  });
+});
+
+describe('events-ui — form requests (omp 19.x)', () => {
+  const formFrame = (html, id = 'f1') => ({ type: 'extension_ui_request', method: 'form', id, html });
+  const GOOD = '<form><label><input type="radio" name="a" value="1"> One</label><label><input type="radio" name="a" value="2"> Two</label></form>';
+  before(() => installDomParser());
+  after(() => uninstallDomParser());
+
+  it('a parsable form becomes an ask bubble and notifies; nothing is sent', () => {
+    ui.handlers.extension_ui_request(formFrame(GOOD));
+    assert.equal(state.messages.length, 1);
+    assert.equal(state.messages[0].mode, 'form');
+    assert.equal(state.messages[0].orphan, true, 'arrived before tool_execution_start');
+    assert.equal(sent.length, 0);
+    assert.equal(notified, 1);
+  });
+
+  it('a form resets an armed "Other" handshake (it must not auto-answer the next input)', () => {
+    armHandshake();
+    ui.handlers.extension_ui_request(formFrame(GOOD));
+    assert.equal(inputIsAutoAnswered('after-form'), false);
+  });
+
+  it('answerAsk submits a form through the same path: frame, then pending patch', () => {
+    ui.handlers.extension_ui_request(formFrame(GOOD));
+    const b = state.messages[0];
+    const draft = globalThis.AskFormAnswer.defaultDraft(b.form);
+    draft.values[0] = '2';
+    ui.answerAsk('f1', { formDraft: draft });
+    assert.deepEqual(sent, [{ type: 'extension_ui_response', id: 'f1', data: { a: '2' } }]);
+    assert.equal(state.messages[0].state, 'pending');
+  });
+
+  it('unusable html is cancelled once, with one notice and no bubble', () => {
+    for (const html of [undefined, 42, '', '  ', '<p>no controls</p>']) {
+      setup();
+      ui.handlers.extension_ui_request(formFrame(html, 'bad'));
+      assert.deepEqual(sent, [{ type: 'extension_ui_response', id: 'bad', cancelled: true }], String(html));
+      assert.equal(state.messages.length, 1);
+      assert.equal(state.messages[0].notice, true);
+      assert.equal(notified, 1);
+    }
   });
 });
 

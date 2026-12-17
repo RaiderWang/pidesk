@@ -205,7 +205,7 @@ The frontend communicates with `omp` exclusively through the Tauri IPC bridge. `
 | `message_end` | Finalises bubble (`streaming: false`) |
 | `tool_execution_start` | Creates running tool card |
 | `tool_execution_end` | Finalises tool card with result/diff/output |
-| `extension_ui_request` | Interactive types auto-cancelled; others ignored |
+| `extension_ui_request` | `select`/`input`/`editor` (ask, omp ≤19.0) and `form` (ask, omp ≥19.1, see "ask `form`" below) become ask bubbles; other interactive types auto-cancelled; others ignored |
 | `agent_start` / `agent_end` | Re-fetches session state |
 
 ---
@@ -304,6 +304,15 @@ Built on `tauri-plugin-updater`; the JS side never imports the plugin (no bundle
 - **Signing (one-time setup).** `npx tauri signer generate -w ~/.tauri/pidesk.key` → put the private key + password in the repo secrets `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` and the public key into `plugins.updater.pubkey` (already configured in `tauri.conf.json`; the repo secrets must still be set before a release is cut). `tauri build` now **requires** the private key env var. Back the key up — losing it strands installed copies. Builds older than the first updater-enabled release must be upgraded manually once.
 - **Frontend.** `app/updater.js` is the pure state machine (`idle → checking → available → downloading → ready`, plus `uptodate`/`error` with `source: "check" | "install"`; tested in `test/updater.test.mjs`). `app/use-updater.jsx` binds it to the commands and the `update://progress` event, runs a silent check 5 s after boot and every 24 h (Tweaks → "check for updates automatically", `autoUpdate`, default on). UI: `design/chrome/update-banner.jsx` and the version row `design/tweaks/update-control.jsx`. "Later" only sets `dismissed` (hides the banner; `phase`/`info` stay, so Settings still offers install / restart and a finished install is never re-downloaded); silent checks never disturb an `available` update or a retryable install error, and `Updater.canCheck` / `canInstall` (used by the hook together with in-flight refs, and by Rust's `installing` flag) stop duplicate requests. "Skip this version" (`ignore`) is stored in `localStorage` (`pidesk.update.ignored`); a manual check still shows an ignored version. The banner's release notes come from `latest.json` `notes` (= the generated release body), so `summarizeNotes` cuts at the first `---` and drops the `##` title / "What's Changed" heading and inline Markdown.
 - **Platform notes.** On Windows the installer (`installMode: passive`) ends the process itself via `std::process::exit(0)`, so the `ready` state is mostly seen on macOS/Linux and `restart_app` / `Drop` never run there; `check_update` therefore builds the updater with `on_before_exit` (which **replaces** the plugin's default hook, so it calls `AgentBridge::stop_all()` *and* `cleanup_before_exit()`) to avoid orphaned omp children. `restart_app` is `async` + `spawn_blocking` so killing children never blocks the main thread. Linux can only self-update an AppImage; for `.deb` installs `install_update` fails and the banner offers "Download manually" (opens the Releases page via `open_url_external`). Homebrew-cask installs update in place, so the cask's recorded version may lag until the next `brew upgrade`.
+
+### ask `form` (omp ≥19.1)
+
+omp ≥19.1 sends one `extension_ui_request { method: "form", html }` per `ask` call; the old `select`/`input`/`editor` path is untouched. Pipeline: `app/ask-form-parse.js` (+ `ask-form-fields.js`, `ask-form-spans.js`; `DOMParser` on an inert document, only a plain AST survives — `<a>` flattened, remote images dropped) → `AskModel.buildFromForm` → bubble `mode:"form"` → `design/chat/ask-form*.jsx` → `app/ask-form-answer.js` (`validate`, `buildData`, `planForm`) → `{type:"extension_ui_response", id, data}` or `{cancelled:true}`.
+
+- omp does **not** enforce `required`/`min`/`max`/`pattern`; the client does (structured errors `{code, params}`, text via `ask.form.error.*`). Hidden inputs are merged by omp — never echoed. Array answers only for multi-choice groups with >1 option (a lone checkbox is a string). "Other" is derived (radio/checkbox group, ≥2 options, none starting with "Other") and sent as the typed text (deduped; omp rejects duplicates).
+- Submit puts the bubble in `pending` with a masked summary (password never reaches `state.messages`/snapshots); `finalize({aborted})` turns it into answered/cancelled. Forms with no named field *and* no named card are unanswerable: `{cancelled:true}` + a notice (`ask.form.unsupported`). Parse failure behaves the same.
+- Known limits (Phase 1): `<booldeck>` cards are read-only and submitted as skipped; mermaid/svg/remote images degrade to placeholders; table-of-controls labels are simplified; the draft lives in React state only, so it is lost on tab switch; omp's timeout path (`cancel` then auto-submit defaults) is not handled yet. The ask tool card's result may still echo submitted JSON (including a password) — unverified against a real 19.7.0 frame. Control-level `disabled` (`<input disabled>`, `<select disabled>`, `<fieldset disabled>`, `<optgroup disabled>`) is not parsed (only `<option disabled>` is). A `<option disabled selected>` placeholder is shown as "nothing chosen" (draft `null`, rendered with value `""`), not auto-replaced by the first enabled option. Fixtures in `test/fixtures/ask-form-19.7.json` are hand-written and must be re-checked against real frames.
+- Phase 4 real-device checks: macOS WKWebKit renders `.ask-form-select { appearance: auto }` as the system Aqua control and may ignore the custom `background`/`border` (dark themes); check the dropdown there, plus the "Other" row (text box beside, not inside, its `<label>`) and column-flex control heights.
 
 ### Math (KaTeX)
 
@@ -438,3 +447,12 @@ cd src-tauri && cargo test
 ```
 
 Module-level `#![allow(clippy::needless_pass_by_value)]` in `lib.rs` is intentional — Tauri `#[command]` requires owned types.
+
+### Frontend tests
+
+```bash
+npm ci            # once: installs the Tauri CLI and `linkedom` (devDependency)
+npm run test:js   # node:test; CI runs the same after `npm ci`
+```
+
+`linkedom` provides `DOMParser` / a DOM for the ask-form parser and component tests (`test/helpers/dom.mjs`, `test/helpers/react-env.mjs`, which boots the vendored React + Babel in a linkedom document). linkedom quirks the helpers paper over: `select.value` has no setter (`env.choose`), attribute names are not lower-cased (`autoComplete`), and React needs `'oninput' in document` or it falls back to the IE9 change polyfill.

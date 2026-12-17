@@ -16,7 +16,7 @@ Tauri 2 desktop shell for `omp` (oh-my-pi). React UI loaded from `src/` by Tauri
 | JS tests | `npm run test:js` |
 | Probe omp RPC | `node test-rpc.mjs` |
 
-`omp` must be on PATH (`%LOCALAPPDATA%\omp\omp.exe` on Win). CI = `cargo check` + `cargo test` on win/linux/mac.
+`omp` must be on PATH (`%LOCALAPPDATA%\omp\omp.exe` on Win). CI = `cargo check` + `cargo test` on win/linux/mac, plus `npm ci` + `npm run test:js`.
 
 ## Architecture
 
@@ -117,7 +117,7 @@ Trigger: 6th major component in one file, or 4th unrelated concern in one Rust m
 - Module-level `#![allow(clippy::needless_pass_by_value)]` in `lib.rs` is intentional — Tauri `#[command]` requires owned types.
 
 **Frontend:**
-- Prettier for JS/TS; respect any present ESLint config. Use repo-configured npm scripts when present (none currently — no JS test/lint pipeline in this repo).
+- Prettier for JS/TS; respect any present ESLint config. Use repo-configured npm scripts (`npm run test:js`; no JS lint pipeline).
 - Don't reformat unrelated files. Preserve existing import ordering/style.
 - Prefer TS types over `any` (when TS is present; this repo is JSX).
 
