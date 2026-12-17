@@ -2,7 +2,8 @@
    ask-model.js — pure logic for ask-tool bubbles (no side effects).
 
    omp's `ask` tool drives the user through `extension_ui_request` frames
-   (`select` / `input` / `editor`). The frame shape differs between omp
+   (`select` / `input` / `editor`, or one `form` frame on omp >= 19.1 — see
+   ask-form-*.js). The frame shape differs between omp
    versions, so everything here is detected from the frame itself:
 
      - otherRow:   an "Other (type your own)" row in `options`
@@ -134,6 +135,19 @@
     };
   }
 
+  /**
+   * `form` frame (omp 19.x HTML form). `form` is the AskFormParse AST — parsed by the
+   * caller so this module stays DOM-free. The raw `ev.html` is deliberately not kept
+   * (it can embed large data: images and would live in every snapshot).
+   */
+  function buildFromForm(ev, form, time) {
+    return {
+      ...base(ev, time, "form"),
+      form, timeout: typeof ev.timeout === "number" ? ev.timeout : null,
+      summary: null,
+    };
+  }
+
   /** True when a running `ask` tool card exists in `messages`. */
   function hasRunningAskCard(messages) {
     return messages.some(m => m.kind === "tool" && m.tool === "ask" && m.status === "running");
@@ -257,7 +271,7 @@
 
   return {
     findOtherRow, normalizeTitle, bubbleState, parseSelect,
-    buildFromSelect, buildFromInput, buildFromEditor,
+    buildFromSelect, buildFromInput, buildFromEditor, buildFromForm,
     hasRunningAskCard, addBubble, mergeRound, hoistToolCard,
     patchOpen, findOpen, cancelById, finalize, textInputKind,
   };

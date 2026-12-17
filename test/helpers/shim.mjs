@@ -7,7 +7,8 @@
  * dependency order as src/index.html, then re-exports every function placed
  * on window by those scripts.
  *
- * No npm dependencies required — runs with `node --test`.
+ * The shim itself needs no npm dependencies. Tests that parse HTML (ask-form-*)
+ * import test/helpers/dom.mjs, which uses the `linkedom` devDependency (`npm ci` first).
  */
 
 import { readFileSync } from 'fs';
@@ -75,6 +76,10 @@ loadScript('app/chat-grouping.js');
 loadScript('app/notice-bubble.js');
 loadScript('app/empty-bubble.js');
 loadScript('app/tool-target.js');
+loadScript('app/ask-form-spans.js');
+loadScript('app/ask-form-fields.js');
+loadScript('app/ask-form-parse.js');
+loadScript('app/ask-form-answer.js');
 loadScript('app/ask-model.js');
 loadScript('app/ask-answer.js');
 loadScript('app/welcome-state.js');

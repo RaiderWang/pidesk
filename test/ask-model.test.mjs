@@ -397,3 +397,40 @@ describe('AskModel lifecycle helpers', () => {
     assert.equal(M.bubbleState({}), 'open');
   });
 });
+
+describe('AskModel — form bubbles', () => {
+  const form = { sections: [], fields: [{ kind: 'text', name: 'a', type: 'text', label: [], value: '', multiline: false, required: false, placeholder: '', rows: 1 }], hidden: [], cards: [] };
+  const frame = { type: 'extension_ui_request', method: 'form', id: 'f1', html: '<form><input name="a"></form>', timeout: 5000 };
+
+  it('buildFromForm: mode form, AST attached, raw html dropped, no title needed', () => {
+    const b = M.buildFromForm(frame, form, '10:00');
+    assert.equal(b.mode, 'form');
+    assert.equal(b.id, 'f1');
+    assert.equal(b.form, form);
+    assert.equal(b.title, '');
+    assert.equal(b.timeout, 5000);
+    assert.equal(b.state, 'open');
+    assert.ok(!('html' in b));
+  });
+
+  it('timeout is null unless a number', () => {
+    assert.equal(M.buildFromForm({ ...frame, timeout: undefined }, form, 't').timeout, null);
+    assert.equal(M.buildFromForm({ ...frame, timeout: '5' }, form, 't').timeout, null);
+  });
+
+  it('forms are never merged into a previous round (only select merges)', () => {
+    const a = M.buildFromForm(frame, form, 't');
+    const b = M.buildFromForm({ ...frame, id: 'f2' }, form, 't');
+    const { messages, merged } = M.addBubble([{ ...a, state: 'answered', closed: false }], b);
+    assert.equal(merged, false);
+    assert.equal(messages.length, 2);
+  });
+
+  it('shares the lifecycle: findOpen / cancelById / finalize treat it like any ask bubble', () => {
+    const b = M.buildFromForm(frame, form, 't');
+    assert.equal(M.findOpen([b], 'f1'), b);
+    assert.equal(M.cancelById([b], 'f1')[0].state, 'cancelled');
+    assert.equal(M.finalize([{ ...b, state: 'pending' }], { aborted: true })[0].state, 'cancelled');
+    assert.equal(M.finalize([{ ...b, state: 'pending' }])[0].state, 'answered');
+  });
+});

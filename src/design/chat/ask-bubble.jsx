@@ -1,10 +1,11 @@
 /* chat/ask-bubble.jsx — interactive ask-tool bubble.
    Rendered for extension_ui_request frames of the ask tool: `select`
-   (ask-select.jsx) and `input` / `editor` (ask-text-input.jsx).
+   (ask-select.jsx), `input` / `editor` (ask-text-input.jsx) and the omp 19.x
+   HTML `form` (ask-form.jsx).
    Stays interactive until the user answers or the agent cancels the request.
    Tolerates bubbles without the newer fields (`mode` defaults to "select"). */
 
-const { Icon: _AskIcon, AskSelectBody: _AskB_Select, AskTextBody: _AskB_Text } = window;
+const { Icon: _AskIcon, AskSelectBody: _AskB_Select, AskTextBody: _AskB_Text, AskFormBody: _AskB_Form } = window;
 
 function AskBubble({ msg, idx, highlighted, onAnswer, onCancel }) {
   const st = msg.state ?? (msg.cancelled ? "cancelled" : msg.answered ? "answered" : "open");
@@ -35,11 +36,14 @@ function AskBubble({ msg, idx, highlighted, onAnswer, onCancel }) {
           )}
         </div>
 
-        <div className="ask-question">{msg.title}</div>
+        {/* `form` frames carry no title: the question lives inside the form body. */}
+        {msg.title && <div className="ask-question">{msg.title}</div>}
 
-        {text
-          ? <_AskB_Text msg={msg} onAnswer={onAnswer} onCancel={onCancel} />
-          : <_AskB_Select msg={msg} onAnswer={onAnswer} />}
+        {msg.mode === "form"
+          ? <_AskB_Form msg={msg} onAnswer={onAnswer} onCancel={onCancel} />
+          : text
+            ? <_AskB_Text msg={msg} onAnswer={onAnswer} onCancel={onCancel} />
+            : <_AskB_Select msg={msg} onAnswer={onAnswer} />}
       </div>
     </div>
   );
