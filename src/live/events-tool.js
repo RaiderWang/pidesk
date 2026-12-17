@@ -173,7 +173,11 @@
       state.messages = state.messages.filter(m => m !== card && m._toolCallId !== ev.toolCallId);
       // Only the ask tool owns ask bubbles; another tool ending must not disturb an in-flight handshake.
       // (`toolName` may be absent on the end frame, so the card is consulted too.)
-      if (finishedTool === "ask" || card?.tool === "ask") finalizeAsks({ aborted: Boolean(ev.isError) });
+      // A deadline omp enforced itself (`details.timedOut`, not an error) settles the form as timed out.
+      if (finishedTool === "ask" || card?.tool === "ask") {
+        const timedOut = !ev.isError && ev.result?.details?.timedOut === true;
+        finalizeAsks({ aborted: Boolean(ev.isError), timedOutDetails: timedOut ? ev.result.details : null });
+      }
       rt.session.activeToolCards.delete(ev.toolCallId);
       reindexToolCards();
       notify();

@@ -413,9 +413,70 @@ describe('AskModel — form bubbles', () => {
     assert.ok(!('html' in b));
   });
 
-  it('timeout is null unless a number', () => {
+  it('timeout is null unless a positive finite number', () => {
     assert.equal(M.buildFromForm({ ...frame, timeout: undefined }, form, 't').timeout, null);
     assert.equal(M.buildFromForm({ ...frame, timeout: '5' }, form, 't').timeout, null);
+    for (const bad of [0, -1, NaN, Infinity]) {
+      assert.equal(M.buildFromForm({ ...frame, timeout: bad }, form, 't').timeout, null, String(bad));
+    }
+  });
+
+  describe('settleTimedOut', () => {
+    const live = (patch = {}) => ({ ...M.buildFromForm(frame, form, 't'), ...patch });
+    const summarize = (f) => [{ label: 'a', values: ['dflt'], masked: false, empty: false, form: f === form }];
+    const done = { answers: [{ name: 'a', question: 'a', answer: 'x' }], timedOut: true };
+
+    it('turns the cancel-framed bubble into timedOut/submitted with the default summary', () => {
+      const cancelled = M.cancelById([live()], 'f1');
+      const [b] = M.settleTimedOut(cancelled, done, summarize);
+      assert.equal(b.state, 'timedOut');
+      assert.equal(b.timedOut, true);
+      assert.equal(b.submitted, true);
+      assert.equal(b.cancelled, false);
+      assert.equal(b.answered, false);
+      assert.deepEqual(b.summary, summarize(form));
+      assert.equal(M.bubbleState(b), 'timedOut');
+    });
+
+    it('empty or missing `answers` → nothing was answered: submitted false, no summary', () => {
+      for (const details of [{ answers: [], timedOut: true }, { timedOut: true }, undefined, { answers: 'x' }]) {
+        const [b] = M.settleTimedOut([live()], details, summarize);
+        assert.equal(b.state, 'timedOut');
+        assert.equal(b.submitted, false);
+        assert.equal(b.summary, null);
+      }
+    });
+
+    it('a forgotten summary callback degrades to no summary instead of throwing', () => {
+      const [b] = M.settleTimedOut([live()], done);
+      assert.equal(b.state, 'timedOut');
+      assert.equal(b.summary, null);
+    });
+
+    it('replaces a summary left by a click that raced the deadline (pending bubble)', () => {
+      const raced = live({ state: 'pending', summary: [{ label: 'stale', values: ['mine'] }] });
+      assert.deepEqual(M.settleTimedOut([raced], done, summarize)[0].summary, summarize(form));
+      const unanswered = M.settleTimedOut([raced], { answers: [] }, summarize)[0];
+      assert.equal(unanswered.summary, null);
+    });
+
+    it('only the last live form bubble; closed, non-form and settled bubbles are left alone', () => {
+      const older = live({ id: 'f0' });
+      const newer = live({ id: 'f1' });
+      const out = M.settleTimedOut([older, newer], done, summarize);
+      assert.equal(out[0].state, 'open');
+      assert.equal(out[1].state, 'timedOut');
+      for (const untouched of [live({ closed: true }), live({ state: 'answered', answered: true }), { ...M.buildFromInput({ id: 'i' }, 't'), mode: 'input' }]) {
+        const msgs = [untouched];
+        assert.equal(M.settleTimedOut(msgs, done, summarize), msgs);
+      }
+    });
+
+    it('finalize then closes a timedOut bubble without turning it cancelled', () => {
+      const [b] = M.finalize(M.settleTimedOut([live()], done, summarize));
+      assert.equal(b.state, 'timedOut');
+      assert.equal(b.closed, true);
+    });
   });
 
   it('forms are never merged into a previous round (only select merges)', () => {

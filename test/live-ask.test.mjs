@@ -509,6 +509,86 @@ describe('19.x html form frames', () => {
     assert.deepEqual(responses()[0].data, {});
   });
 
+  it('booldeck verdicts travel as booleans; a skipped card is left out, never null', () => {
+    toolStart();
+    ev(formFrame(FORMS.deck));
+    bridge.answerAsk('form-1', { formDraft: draftOf(asks()[0], (d) => { d.cards[0] = true; d.cards[1] = false; }) });
+    assert.deepEqual(responses()[0].data, { go1: true, go2: false });
+    ev(formFrame(FORMS.deck, 'form-2'));
+    bridge.answerAsk('form-2', { formDraft: draftOf(asks().at(-1), (d) => { d.cards[1] = true; }) });
+    assert.deepEqual(responses()[1].data, { go2: true });
+    assert.ok(!('go1' in responses()[1].data));
+  });
+
+  // omp closes a timed-out dialog with a `cancel` frame (no timedOut flag), submits the defaults itself and
+  // reports `details.timedOut` on a non-error tool end.
+  const timeoutEnd = (details, extra = {}) => ev({
+    type: 'tool_execution_end', toolCallId: 'tc-ask', toolName: 'ask', isError: false, result: { content: [], details }, ...extra,
+  });
+  const serverCancel = (target = 'form-1') => ev({ type: 'extension_ui_request', id: 'c-t', method: 'cancel', targetId: target });
+
+  it('timeout with defaults submitted: cancel frame then tool end → timedOut + default summary', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    serverCancel();
+    assert.equal(asks()[0].state, 'cancelled', 'the cancel frame alone cannot tell a timeout');
+    timeoutEnd({ answers: [{ name: 'db', question: 'Which database?', answer: 'PostgreSQL' }], timedOut: true });
+    const b = asks()[0];
+    assert.equal(b.state, 'timedOut');
+    assert.equal(b.submitted, true);
+    assert.equal(b.closed, true);
+    assert.equal(b.cancelled, false);
+    assert.equal(b.summary[0].values[0], 'PostgreSQL');
+    assert.equal(responses().length, 0, 'nothing was sent from the UI');
+  });
+
+  it('timeout with a required field still empty: timedOut, not submitted, no summary', () => {
+    toolStart();
+    ev(formFrame(FORMS.mixed));
+    serverCancel();
+    timeoutEnd({ answers: [], timedOut: true });
+    const b = asks()[0];
+    assert.equal(b.state, 'timedOut');
+    assert.equal(b.submitted, false);
+    assert.equal(b.summary, null);
+  });
+
+  it('a timed-out booldeck form settles with every card skipped', () => {
+    toolStart();
+    ev(formFrame(FORMS.deck));
+    serverCancel();
+    timeoutEnd({ answers: [{ name: 'go1', question: 'Deploy to staging?', answer: '' }, { name: 'go2', question: 'Run the migration?', answer: '' }], timedOut: true });
+    const b = asks()[0];
+    assert.equal(b.state, 'timedOut');
+    assert.deepEqual(b.summary.map(r => [r.card, r.empty]), [[true, true], [true, true]]);
+  });
+
+  it('a user cancel or an errored end is NOT a timeout', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    bridge.answerAsk('form-1', { cancelled: true });
+    ev({ type: 'tool_execution_end', toolCallId: 'tc-ask', toolName: 'ask', isError: true, result: { content: [] } });
+    assert.equal(asks()[0].state, 'cancelled');
+    toolStart('tc-ask-2');
+    ev(formFrame(FORMS.radio, 'form-2'));
+    serverCancel('form-2');
+    timeoutEnd({ answers: [], timedOut: true }, { toolCallId: 'tc-ask-2', isError: true });
+    assert.equal(asks().at(-1).state, 'cancelled', 'isError wins over details.timedOut');
+  });
+
+  it('a tool end without timedOut leaves an aborted form cancelled, and non-form asks are untouched', () => {
+    toolStart();
+    ev(formFrame(FORMS.radio));
+    serverCancel();
+    timeoutEnd({ answers: [] });
+    assert.equal(asks()[0].state, 'cancelled');
+    toolStart('tc-ask-2');
+    ev(F19.text.input);
+    timeoutEnd({ answers: [], timedOut: true }, { toolCallId: 'tc-ask-2' });
+    assert.equal(asks().at(-1).mode, 'input');
+    assert.equal(asks().at(-1).state, 'cancelled', 'only form bubbles take the timeout state');
+  });
+
   for (const [label, frame] of [
     ['missing html', { ...formFrame('x'), html: undefined }],
     ['non-string html', { ...formFrame('x'), html: { a: 1 } }],

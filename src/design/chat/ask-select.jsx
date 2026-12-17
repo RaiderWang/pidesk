@@ -16,7 +16,7 @@ function AskSelectBody({ msg, onAnswer }) {
   // The same bubble is reopened in place for every multi-select round: drop stale text.
   React.useEffect(() => { setCustom(""); }, [msg.id]);
 
-  const st = msg.state ?? (msg.cancelled ? "cancelled" : msg.answered ? "answered" : "open");
+  const st = window.AskModel.bubbleState(msg);
   const open = st === "open";
   const final = st === "answered" || st === "cancelled";
   const multi = Boolean(msg.multi);

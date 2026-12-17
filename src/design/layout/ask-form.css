@@ -86,15 +86,28 @@
 .ask-invalid { border-color: var(--rose); }
 .ask-form-error { font-size: var(--d-text-sm); color: var(--rose); }
 
-.ask-form-cards { display: flex; flex-direction: column; gap: 6px; }
+/* <booldeck> Yes/No cards (chat/ask-form-deck.jsx); the buttons reuse .ask-opt from ask.css. */
+.ask-form-cards { display: flex; flex-direction: column; gap: 8px; }
 .ask-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   border: 1px solid var(--line);
   border-radius: var(--r-2);
-  padding: 8px 12px;
-  opacity: 0.8;
+  padding: 10px 12px;
+}
+.ask-form-card-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ask-form-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Skip is every card's starting state: a weak selected look keeps the accent for real Yes/No answers. */
+.ask-opt.ask-card-skip.selected {
+  border-color: var(--line-bright);
+  color: var(--fg-2);
+  background: var(--bg-active);
+  font-weight: normal;
 }
 
-.ask-form-summary { display: flex; flex-direction: column; gap: 4px; }
+.ask-form-summary,
+.ask-form-settled { display: flex; flex-direction: column; gap: 4px; }
 .ask-form-sum-row { display: flex; gap: 10px; font-size: var(--d-text-sm); align-items: baseline; }
 .ask-form-sum-q { color: var(--fg-3); flex: none; max-width: 40%; overflow-wrap: anywhere; }
 .ask-form-sum-a { color: var(--accent); min-width: 0; }

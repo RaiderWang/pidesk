@@ -65,6 +65,7 @@
   /** Lifecycle state of a bubble; tolerates bubbles without `state`. */
   function bubbleState(m) {
     if (m.state) return m.state;
+    if (m.timedOut) return "timedOut";
     if (m.cancelled) return "cancelled";
     return m.answered ? "answered" : "open";
   }
@@ -143,9 +144,30 @@
   function buildFromForm(ev, form, time) {
     return {
       ...base(ev, time, "form"),
-      form, timeout: typeof ev.timeout === "number" ? ev.timeout : null,
-      summary: null,
+      form, timeout: Number.isFinite(ev.timeout) && ev.timeout > 0 ? ev.timeout : null,
+      summary: null, timedOut: false, submitted: false,
     };
+  }
+
+  /**
+   * omp's deadline passed on a `form` ask and it settled the question itself: it closed the dialog
+   * (a `cancel` frame — the bubble may already be `cancelled`) and submitted the form's defaults,
+   * reporting `details.timedOut` on the tool end. Turn the last live form bubble into `timedOut`:
+   * `submitted` when omp got answers (`details.answers`), otherwise nothing was answered (a required
+   * field stayed empty). `summarizeDefault(form)` gives the summary of the default values; it is
+   * injected so this module stays dependency-free. Any summary left by a racing click is replaced.
+   */
+  function settleTimedOut(messages, details, summarizeDefault) {
+    const at = messages.findLastIndex(m => m.kind === "ask" && m.mode === "form" && !m.closed
+      && ["open", "pending", "cancelled"].includes(bubbleState(m)));
+    if (at < 0) return messages;
+    const m = messages[at];
+    const submitted = Array.isArray(details?.answers) && details.answers.length > 0;
+    const settled = {
+      ...m, state: "timedOut", timedOut: true, cancelled: false, answered: false, submitted,
+      summary: submitted && m.form && typeof summarizeDefault === "function" ? summarizeDefault(m.form) : null,
+    };
+    return messages.map((x, i) => (i === at ? settled : x));
   }
 
   /** True when a running `ask` tool card exists in `messages`. */
@@ -271,7 +293,7 @@
 
   return {
     findOtherRow, normalizeTitle, bubbleState, parseSelect,
-    buildFromSelect, buildFromInput, buildFromEditor, buildFromForm,
+    buildFromSelect, buildFromInput, buildFromEditor, buildFromForm, settleTimedOut,
     hasRunningAskCard, addBubble, mergeRound, hoistToolCard,
     patchOpen, findOpen, cancelById, finalize, textInputKind,
   };
