@@ -212,7 +212,7 @@ Open the Tweaks panel (gear icon at the bottom of the Activity Bar or `Ctrl+,` /
 - **Stack**: Tauri 2 (Rust) + React 18 (in-browser Babel, no bundler) + `omp --mode rpc` child process per tab
 - **Strict CSP**; asset protocol disabled; no shell plugin surface; no CDN dependencies
 - See [manual.md](manual.md) for architecture, RPC protocol, Tauri commands, frontend state flow, and design decisions
-- See [CLAUDE.md](CLAUDE.md) for module layout and contribution guidelines
+- See [AGENTS.md](AGENTS.md) for module layout and contribution guidelines
 
 ---
 

@@ -211,7 +211,7 @@ npm run build
 - **技术栈**：Tauri 2（Rust）+ React 18（浏览器内 Babel，无打包器）+ 每标签页一个 `omp --mode rpc` 子进程
 - **严格 CSP**；禁用 asset 协议；无 shell 插件暴露面；无 CDN 依赖
 - 架构细节、RPC 协议、Tauri 命令、前端状态流与设计决策详见 [manual.md](manual.md)（英文）
-- 模块结构与贡献指南详见 [CLAUDE.md](CLAUDE.md)
+- 模块结构与贡献指南详见 [AGENTS.md](AGENTS.md)
 
 ---
 
