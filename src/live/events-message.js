@@ -36,7 +36,10 @@
 
     function onThinkingLevelChanged(ev) {
       let newLevel = ev.thinkingLevel ?? "off";
-      if (Array.isArray(state.availableThinkingLevels) && state.availableThinkingLevels.length > 0) {
+      // omp's word is final unless the list is authoritative: the fallback ladder
+      // knows nothing of xhigh / max / persistent and must not turn them into "off".
+      if (rt.session.thinkingLevelsAuthoritative
+          && Array.isArray(state.availableThinkingLevels) && state.availableThinkingLevels.length > 0) {
         if (!state.availableThinkingLevels.includes(newLevel)) {
           newLevel = state.availableThinkingLevels[0] || "off";
         }

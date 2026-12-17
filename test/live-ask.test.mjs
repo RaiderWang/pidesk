@@ -113,6 +113,46 @@ describe('ask ordering', () => {
   });
 });
 
+describe('select.approval (tool permission request)', () => {
+  const approval = (id, extra = {}) => ({
+    type: 'extension_ui_request', id, method: 'select', title: 'Allow bash: ls?',
+    options: ['Allow', 'Deny'], approval: true, ...extra,
+  });
+
+  it('shows up as an approval bubble that is not an orphan and can be answered', () => {
+    ev(approval('ap1'));
+    assert.equal(asks().length, 1);
+    assert.equal(asks()[0].approval, true);
+    assert.equal(asks()[0].orphan, false);
+    bridge.answerAsk('ap1', { value: 'Allow' });
+    assert.deepEqual(responses().map(r => [r.id, r.value]), [['ap1', 'Allow']]);
+    assert.equal(asks()[0].state, 'answered');
+  });
+
+  it('a plain select (no approval field) is unchanged', () => {
+    ev(F19.singleSelect.frames[0]);
+    assert.equal(asks()[0].approval, false);
+    assert.equal(asks()[0].orphan, true);
+  });
+
+  it('two same-titled approvals in one turn keep the first answer', () => {
+    ev(approval('ap1'));
+    bridge.answerAsk('ap1', { value: 'Allow' });
+    ev(approval('ap2'));
+    assert.equal(asks().length, 2);
+    assert.equal(asks()[0].state, 'answered');
+    assert.equal(asks()[0].answer, 'Allow');
+    assert.equal(asks()[1].state, 'open');
+  });
+
+  it('a later ask tool card does not swallow the approval bubble', () => {
+    ev(approval('ap1'));
+    toolStart();
+    assert.deepEqual(kinds(), ['ask', 'tool:ask']);
+    assert.equal(asks()[0].approval, true);
+  });
+});
+
 describe('single select answers', () => {
   it('clicking an option sends the value and marks the bubble answered', () => {
     toolStart();

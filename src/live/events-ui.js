@@ -49,7 +49,8 @@
 
     function pushAskBubble(bubble) {
       // select/input may arrive before tool_execution_start; the card hoists past orphans then.
-      bubble.orphan = !window.AskModel.hasRunningAskCard(state.messages);
+      // A permission request belongs to the tool being approved, never to an ask card.
+      bubble.orphan = !bubble.approval && !window.AskModel.hasRunningAskCard(state.messages);
       state.messages = window.AskModel.addBubble(state.messages, bubble).messages;
       notify();
     }

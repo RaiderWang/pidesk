@@ -36,6 +36,7 @@
     // ── get_state ──────────────────────────────────────────────────────────────
     function applyRpcState(rpcState) {
       if (!rpcState) return;
+      const prevRpcModel  = state.rpcState?.model; // omp's own view; state.model is rewritten by sync/restore
       state.rpcState      = rpcState;
       state.isStreaming   = rpcState.isStreaming ?? false;
       state.hasPendingAsyncWork = rpcState.hasPendingAsyncWork ?? false;
@@ -63,7 +64,20 @@
       state.thinkingLevel = state.thinkingLevel ?? rpcState.thinkingLevel ?? "off";
 
       if (rpcState.model) {
+        // Compared with the previous get_state (id + provider), not with state.model,
+        // which sync/restore may have rewritten (provider filled in from the models list).
+        // No previous model, or one without an id, is never "the same" (undefined === undefined).
+        const sameModel = prevRpcModel?.id != null
+          && prevRpcModel.id === rpcState.model.id
+          && (prevRpcModel.provider ?? null) === (rpcState.model.provider ?? null);
         state.model = buildModelEntry(rpcState.model);
+        // omp 19.6+ reports the active model's selectable levels. Adopt them before
+        // syncCurrentModel (which must not replace them) and without relying on the
+        // models list, which is still empty on the first get_state. A different model
+        // without a report (older omp) invalidates the previous model's list.
+        if (!models.applyReportedThinkingLevels(rpcState.thinkingLevels) && !sameModel) {
+          models.clearReportedThinkingLevels();
+        }
         models.syncCurrentModel();
       }
       if (rpcState.model && state.models.length > 0) {

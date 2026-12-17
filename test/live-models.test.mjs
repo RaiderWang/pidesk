@@ -31,7 +31,10 @@ beforeEach(() => {
     model: null, models: [], rpcState: null, messages: [],
     thinkingLevel: 'off', availableThinkingLevels: [],
   };
-  rt = { conn: { activeSessionId: 's1', agentStarting: false } };
+  rt = {
+    conn: { activeSessionId: 's1', agentStarting: false },
+    session: { reportedThinkingLevels: null, thinkingLevelsAuthoritative: false },
+  };
   sent = [];
   notified = 0;
   pending = [];
@@ -249,5 +252,209 @@ describe('models — initFetch', () => {
     assert.deepEqual(sent.map(c => c.type), [
       'get_state', 'get_messages', 'get_available_models', 'get_available_thinking_levels',
     ]);
+  });
+});
+
+describe('models — omp-reported thinking levels', () => {
+  const REPORTED = ['off', 'low', 'medium', 'high', 'xhigh', 'persistent'];
+  const reasoningRow = (extra = {}) => ({ id: 'm', provider: 'p', reasoning: true, ...extra });
+
+  it('get_available_thinking_levels keeps xhigh/persistent and marks the list authoritative', () => {
+    state.model = reasoningRow();
+    h.responseHandlers.success.get_available_thinking_levels({ levels: REPORTED });
+    assert.deepEqual(state.availableThinkingLevels, REPORTED);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, true);
+    assert.deepEqual(rt.session.reportedThinkingLevels, REPORTED);
+  });
+
+  it('applyReportedThinkingLevels works while the models list is still empty (first get_state)', () => {
+    state.model = reasoningRow();
+    state.models = [];
+    assert.equal(h.applyReportedThinkingLevels(['off', 'auto', 'low', 'max']), true);
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'max']);
+  });
+
+  it('an empty report means "cannot think": ["off"] and a set level is cleared', () => {
+    state.model = reasoningRow();
+    state.thinkingLevel = 'high';
+    assert.equal(h.applyReportedThinkingLevels([]), true);
+    assert.deepEqual(state.availableThinkingLevels, ['off']);
+    assert.equal(state.thinkingLevel, 'off');
+    assert.equal(sent.length, 0);
+  });
+
+  it('unusable reports (not an array, only auto) change nothing', () => {
+    state.availableThinkingLevels = ['off', 'low'];
+    assert.equal(h.applyReportedThinkingLevels(undefined), false);
+    assert.equal(h.applyReportedThinkingLevels(['auto']), false);
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low']);
+    assert.equal(rt.session.reportedThinkingLevels, null);
+  });
+
+  it('syncCurrentModel (get_state / get_available_models) does not replace a reported list', () => {
+    state.model = reasoningRow();
+    state.models = [reasoningRow({ name: 'M' })];
+    state.thinkingLevel = 'xhigh';
+    h.applyReportedThinkingLevels(REPORTED);
+    h.syncCurrentModel();
+    assert.deepEqual(state.availableThinkingLevels, REPORTED);
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(saved.length, 0);
+    assert.equal(sent.length, 0);
+  });
+
+  it('race: models arrive before the report — a saved xhigh is neither clamped, saved nor re-sent', () => {
+    state.model = reasoningRow();
+    state.models = [reasoningRow()];
+    state.thinkingLevel = 'xhigh';
+    h.syncCurrentModel(); // get_available_models first; fallback ladder only
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'medium', 'high']);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, false);
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(saved.length, 0);
+    assert.equal(sent.length, 0);
+    h.responseHandlers.success.get_available_thinking_levels({ levels: REPORTED });
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(saved.length, 0);
+  });
+
+  it('an authoritative list that lacks the current level clamps, saves and tells omp', () => {
+    state.model = reasoningRow();
+    state.thinkingLevel = 'persistent';
+    h.applyReportedThinkingLevels(['off', 'low', 'high']);
+    assert.equal(state.thinkingLevel, 'low');
+    assert.deepEqual(saved, [{ thinkingLevel: 'low' }]);
+    assert.deepEqual(sent, [{ type: 'set_thinking_level', level: 'low' }]);
+  });
+
+  it('built-in model efforts do not mask a reported persistent level', () => {
+    state.model = reasoningRow({ thinking: { efforts: ['low', 'high'] } });
+    state.models = [reasoningRow({ thinking: { efforts: ['low', 'high'] } })];
+    h.applyReportedThinkingLevels(['off', 'low', 'high', 'persistent']);
+    h.syncCurrentModel();
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'high', 'persistent']);
+  });
+
+  it('models.yml efforts (customEfforts) outrank the report, off de-duplicated', () => {
+    const custom = reasoningRow({ thinking: { efforts: ['off', 'low', 'high'] }, customEfforts: true });
+    state.model = { ...custom };
+    state.models = [custom];
+    h.applyReportedThinkingLevels(REPORTED);
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'high']);
+    h.syncCurrentModel();
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'high']);
+    assert.equal(state.model.customEfforts, true);
+  });
+
+  it('set_model success forgets the old list; the fallback until the refetch never downgrades', () => {
+    state.model = reasoningRow();
+    state.thinkingLevel = 'xhigh';
+    h.applyReportedThinkingLevels(REPORTED);
+    state.models = [reasoningRow({ id: 'n' })];
+    pending.push('user');
+    h.responseHandlers.success.set_model({ id: 'n', provider: 'p', reasoning: true });
+    assert.equal(rt.session.reportedThinkingLevels, null);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, false);
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(saved.filter(p => 'thinkingLevel' in p).length, 0);
+    assert.equal(sent.filter(c => c.type === 'set_thinking_level' && c.level !== 'xhigh').length, 0);
+    assert.ok(sent.some(c => c.type === 'get_available_thinking_levels'));
+  });
+
+  it('cycle_model forgets the old list', () => {
+    state.model = reasoningRow();
+    h.applyReportedThinkingLevels(REPORTED);
+    h.responseHandlers.success.cycle_model({ model: { id: 'n', provider: 'p' } });
+    assert.equal(rt.session.reportedThinkingLevels, null);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, false);
+  });
+
+  it('non-reasoning listed model is authoritative ["off"]', () => {
+    state.model = { id: 'm' };
+    state.models = [{ id: 'm', reasoning: false }];
+    h.syncCurrentModel();
+    assert.equal(rt.session.thinkingLevelsAuthoritative, true);
+  });
+
+  it('client-side cycle walks the reported list including persistent', () => {
+    state.model = reasoningRow();
+    state.thinkingLevel = 'xhigh';
+    h.applyReportedThinkingLevels(REPORTED);
+    h.api.cycleThinking();
+    assert.equal(state.thinkingLevel, 'persistent');
+  });
+
+  it('the model\'s defaultLevel is only used for the "became reasoning" default when the list offers it', () => {
+    const row = reasoningRow({ thinking: { efforts: ['low', 'xhigh'], defaultLevel: 'xhigh' } });
+    state.model = { id: 'm', provider: 'p', reasoning: false };
+    state.models = [row];
+    state.thinkingLevel = 'off';
+    h.applyReportedThinkingLevels(['off', 'low']); // omp's report does not include xhigh
+    h.syncCurrentModel();
+    assert.equal(state.thinkingLevel, 'low');
+    assert.deepEqual(sent, [{ type: 'set_thinking_level', level: 'low' }]);
+  });
+});
+
+describe('models — startup restore with a different saved model (reported-level race)', () => {
+  const REPORTED = ['off', 'low', 'medium', 'high', 'xhigh', 'persistent'];
+  const savedReasoning = { modelId: 'mine', modelProvider: 'q', modelName: 'Mine', thinkingLevel: 'xhigh' };
+  const listed = { id: 'mine', provider: 'q', name: 'Mine', reasoning: true };
+
+  // omp starts on a non-reasoning default: get_state reports `[]`, then restorePrefs queues the saved model.
+  function startRestoring(defaultReasoning = false) {
+    state.model = { id: 'default', provider: 'p', reasoning: defaultReasoning };
+    state.models = [{ id: 'default', provider: 'p', reasoning: defaultReasoning }, listed];
+    h.applyReportedThinkingLevels([]);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, true);
+    savedPrefs = savedReasoning;
+    h.restorePrefs();
+    sent.length = 0;
+  }
+
+  it('restorePrefs drops the default model\'s report so it cannot clamp the saved level', () => {
+    startRestoring();
+    assert.equal(rt.session.reportedThinkingLevels, null);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, false);
+    h.syncCurrentModel(); // get_available_models / models.yml read lands before set_model returns
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(saved.filter(p => 'thinkingLevel' in p).length, 0);
+    assert.equal(sent.filter(c => c.type === 'set_thinking_level').length, 0);
+  });
+
+  it('a report of the OLD model that arrives while set_model is in flight is ignored', () => {
+    startRestoring();
+    h.responseHandlers.success.get_available_thinking_levels({ levels: ['off'] }); // answered by the default model
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(rt.session.reportedThinkingLevels, null);
+    assert.equal(h.applyReportedThinkingLevels(['off']), false); // e.g. the same data via get_state
+    assert.equal(saved.filter(p => 'thinkingLevel' in p).length, 0);
+  });
+
+  it('set_model success then adopts the saved model\'s own levels and keeps xhigh', () => {
+    startRestoring();
+    h.responseHandlers.success.set_model({ id: 'mine', provider: 'q', name: 'Mine', reasoning: true });
+    assert.ok(sent.some(c => c.type === 'get_available_thinking_levels'));
+    h.responseHandlers.success.get_available_thinking_levels({ levels: REPORTED });
+    assert.deepEqual(state.availableThinkingLevels, REPORTED);
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.equal(saved.filter(p => 'thinkingLevel' in p).length, 0);
+  });
+
+  it('a failed restore goes back to omp\'s own model and its reported levels', () => {
+    state.rpcState = { model: { id: 'default', provider: 'p', reasoning: true }, thinkingLevels: ['off', 'auto', 'low', 'high'] };
+    startRestoring(true);
+    h.responseHandlers.always.set_model({ success: false, error: 'gone' });
+    assert.equal(state.model.id, 'default');
+    assert.deepEqual(rt.session.reportedThinkingLevels, ['off', 'low', 'high']);
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'high']);
+    assert.equal(cleared, 1);
+  });
+
+  it('a failed restore without a thinkingLevels report asks omp for the levels again', () => {
+    state.rpcState = { model: { id: 'default', provider: 'p', reasoning: true } }; // omp < 19.6
+    startRestoring(true);
+    h.responseHandlers.always.set_model({ success: false, error: 'gone' });
+    assert.ok(sent.some(c => c.type === 'get_available_thinking_levels'));
   });
 });

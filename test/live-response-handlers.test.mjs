@@ -42,6 +42,8 @@ beforeEach(() => {
     restorePrefs: () => calls.push('restorePrefs'),
     syncCurrentModel: () => calls.push('sync'),
     initFetch: () => calls.push('initFetch'),
+    applyReportedThinkingLevels: raw => { calls.push(['applyReported', raw]); return Array.isArray(raw); },
+    clearReportedThinkingLevels: () => calls.push('clearReported'),
     responseHandlers: {
       always: { set_model: resp => { calls.push(['always.set_model', resp.success]); return !resp.success; } },
       success: { set_model: data => calls.push(['success.set_model', data]) },
@@ -193,5 +195,67 @@ describe('response-handlers — applyRpcState', () => {
   it('ignores a null state', () => {
     h.applyRpcState(null);
     assert.equal(notified, 0);
+  });
+});
+
+describe('response-handlers — omp-reported thinking levels in get_state', () => {
+  const levels = ['off', 'auto', 'low', 'xhigh', 'persistent'];
+
+  it('hands thinkingLevels to the models module before syncCurrentModel (models list may be empty)', () => {
+    state.models = [];
+    h.applyRpcState({ model: { id: 'm', provider: 'p' }, thinkingLevels: levels, configuredThinkingLevel: 'auto' });
+    assert.deepEqual(calls, [['applyReported', levels], 'sync']);
+  });
+
+  it('configuredThinkingLevel is not read: it never overrides the effective level', () => {
+    state.thinkingLevel = 'high';
+    h.applyRpcState({ model: { id: 'm' }, thinkingLevel: 'low', configuredThinkingLevel: 'auto', thinkingLevels: levels });
+    assert.equal(state.thinkingLevel, 'high');
+    assert.equal(state.configuredThinkingLevel, undefined);
+  });
+
+  it('keeps the list for the same model when an older omp sends no thinkingLevels', () => {
+    state.rpcState = { model: { id: 'm', provider: 'p' } };
+    h.applyRpcState({ model: { id: 'm', provider: 'p' } });
+    assert.ok(!calls.includes('clearReported'));
+  });
+
+  it('"same model" is judged on omp\'s previous get_state, not on the rewritten state.model', () => {
+    state.rpcState = { model: { id: 'm' } };
+    state.model = { id: 'm', provider: 'filled-in-by-sync' };
+    h.applyRpcState({ model: { id: 'm' } });
+    assert.ok(!calls.includes('clearReported'));
+  });
+
+  it('a malformed model without an id (first get_state or after one) does not throw and is never "the same"', () => {
+    assert.doesNotThrow(() => h.applyRpcState({ model: {} }));
+    assert.ok(calls.includes('clearReported'));
+    calls.length = 0;
+    state.rpcState = { model: {} };
+    assert.doesNotThrow(() => h.applyRpcState({ model: {} }));
+    assert.ok(calls.includes('clearReported'));
+  });
+
+  it('the same id under another provider is a different model: the old list is dropped', () => {
+    state.rpcState = { model: { id: 'm', provider: 'a' } };
+    h.applyRpcState({ model: { id: 'm', provider: 'b' } });
+    assert.ok(calls.includes('clearReported'));
+  });
+
+  it('a different model without a report drops the previous model\'s list', () => {
+    state.rpcState = { model: { id: 'old' } };
+    h.applyRpcState({ model: { id: 'new' } });
+    assert.deepEqual(calls, [['applyReported', undefined], 'clearReported', 'sync']);
+  });
+
+  it('a different model WITH a report adopts it and does not clear', () => {
+    state.rpcState = { model: { id: 'old' } };
+    h.applyRpcState({ model: { id: 'new' }, thinkingLevels: levels });
+    assert.ok(!calls.includes('clearReported'));
+  });
+
+  it('no model in the state: thinking levels are left alone', () => {
+    h.applyRpcState({ isStreaming: false, thinkingLevels: levels });
+    assert.ok(!calls.some(c => Array.isArray(c) && c[0] === 'applyReported'));
   });
 });

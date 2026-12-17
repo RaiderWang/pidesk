@@ -331,6 +331,53 @@ describe('AskModel.hoistToolCard', () => {
   });
 });
 
+describe('AskModel — select.approval (omp 19.6+ permission request)', () => {
+  const frame = (extra = {}) => ({ id: 'ap1', title: 'Allow bash: rm -rf build?', options: ['Allow', 'Deny'], ...extra });
+
+  it('approval === true is carried onto the bubble; absent or non-boolean is false', () => {
+    assert.equal(M.buildFromSelect(frame({ approval: true }), 't').approval, true);
+    for (const v of [undefined, false, 'true', 1, null, {}]) {
+      assert.equal(M.buildFromSelect(frame({ approval: v }), 't').approval, false, String(v));
+    }
+    assert.equal(M.buildFromInput({ id: 'i', title: 'x' }, 't').approval, false);
+  });
+
+  it('an approval still parses its options like a normal select', () => {
+    const b = M.buildFromSelect(frame({ approval: true }), 't');
+    assert.deepEqual(b.options, ['Allow', 'Deny']);
+    assert.equal(b.multi, false);
+  });
+
+  it('two same-titled approvals in one turn stay two bubbles (the answered one is not reopened)', () => {
+    const first = { ...M.buildFromSelect(frame({ approval: true }), 't'), state: 'answered', answered: true, answer: 'Allow' };
+    const second = M.buildFromSelect(frame({ id: 'ap2', approval: true }), 't');
+    const { messages, merged } = M.addBubble([first], second);
+    assert.equal(merged, false);
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].answer, 'Allow');
+    assert.equal(messages[1].id, 'ap2');
+  });
+
+  it('an approval never absorbs, nor is absorbed by, a same-titled ordinary select', () => {
+    const plain = { ...M.buildFromSelect(frame(), 't'), state: 'answered', answered: true };
+    assert.equal(M.addBubble([plain], M.buildFromSelect(frame({ id: 'ap2', approval: true }), 't')).merged, false);
+    const approval = { ...M.buildFromSelect(frame({ approval: true }), 't'), state: 'answered', answered: true };
+    assert.equal(M.addBubble([approval], M.buildFromSelect(frame({ id: 'p2' }), 't')).merged, false);
+  });
+
+  it('ordinary same-titled selects still merge as rounds', () => {
+    const plain = { ...M.buildFromSelect(frame(), 't'), state: 'answered', answered: true };
+    assert.equal(M.addBubble([plain], M.buildFromSelect(frame({ id: 'p2' }), 't')).merged, true);
+  });
+
+  it('hoistToolCard does not pull an approval bubble below a later ask card', () => {
+    const approval = { ...M.buildFromSelect(frame({ approval: true }), 't'), orphan: true };
+    const { messages, changed } = M.hoistToolCard([other, approval, askCard()], 2);
+    assert.equal(changed, false);
+    assert.deepEqual(messages.map(m => m.kind), ['assistant', 'ask', 'tool']);
+  });
+});
+
 describe('AskModel.hasRunningAskCard', () => {
   it('detects a running ask card only', () => {
     assert.equal(M.hasRunningAskCard([askCard()]), true);

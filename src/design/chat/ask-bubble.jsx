@@ -24,6 +24,11 @@ function AskBubble({ msg, idx, highlighted, onAnswer, onCancel }) {
         <div className="ass-meta">
           <span className="mono" style={{ color: "var(--amber)" }}>{tt("chat.ask", "Ask")}</span>
           <span className="chip muted">{msg.time}</span>
+          {msg.approval === true && (
+            <span className="chip" style={{ color: "var(--amber)", borderColor: "color-mix(in oklab, var(--amber) 30%, var(--line))" }}>
+              {tt("chat.approval", "permission request")}
+            </span>
+          )}
           {st === "answered" && (
             <span className="chip" style={{ color: "var(--accent)", borderColor: "color-mix(in oklab, var(--accent) 30%, var(--line))" }}>
               {tt("chat.answered", "answered")}

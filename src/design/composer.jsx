@@ -63,6 +63,10 @@ function Composer({ onSend, onPick, planMode, onTogglePlan, onOpenCmd, onOpenMod
     }
     return Boolean(currentModel?.reasoning || currentModel?.thinking);
   }, [availableThinkingLevels, currentModel]);
+  const thinkingName = window.ThinkingLevel ? window.ThinkingLevel.label(thinking) : (thinking || "off");
+  const thinkingText = window.t ? window.t("composer.thinking", { level: thinkingName }, `thinking · ${thinkingName}`) : `thinking · ${thinkingName}`;
+  // "persistent" is omp's long-horizon mode: keep it visibly different from the plain effort levels.
+  const thinkingPersistent = isThinkingSupported && thinking === "persistent";
 
   const supportsImagesRef = React.useRef(supportsImages);
   supportsImagesRef.current = supportsImages;
@@ -559,12 +563,14 @@ function Composer({ onSend, onPick, planMode, onTogglePlan, onOpenCmd, onOpenMod
           title={
             !isThinkingSupported
               ? (window.t ? window.t("composer.thinkingUnsupported", null, "Thinking mode is not supported by current model") : "Thinking mode is not supported by current model")
-              : (window.t ? window.t("composer.thinking", { level: thinking || "off" }, `thinking · ${thinking || "off"}`) : `thinking · ${thinking || "off"}`)
+              : thinkingPersistent
+                ? `${thinkingText} — ${window.t ? window.t("composer.thinking.persistentHint", null, "long-horizon reasoning mode") : "long-horizon reasoning mode"}`
+                : thinkingText
           }
         >
-          <Icon name="thinking" size={11} color={!isThinkingSupported ? "var(--fg-4)" : "var(--lilac)"} />
-          <span style={{ color: !isThinkingSupported ? "var(--fg-4)" : "var(--fg-2)" }}>
-            {window.t ? window.t("composer.thinking", { level: thinking || "off" }, `thinking · ${thinking || "off"}`) : `thinking · ${thinking || "off"}`}
+          <Icon name="thinking" size={11} color={!isThinkingSupported ? "var(--fg-4)" : thinkingPersistent ? "var(--amber)" : "var(--lilac)"} />
+          <span style={{ color: !isThinkingSupported ? "var(--fg-4)" : thinkingPersistent ? "var(--amber)" : "var(--fg-2)" }}>
+            {thinkingText}
           </span>
         </button>
         <button className={`composer-pill ${planMode ? "on" : ""}`} onClick={onTogglePlan}>

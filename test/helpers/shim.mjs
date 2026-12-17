@@ -102,6 +102,7 @@ loadScript('app/session-title.js');
 loadScript('app/stick-scroll.js');
 loadScript('app/model-prefs.js');
 loadScript('app/oauth-providers.js');
+loadScript('app/thinking-level.js');
 loadScript('app/compaction-events.js');
 loadScript('app/session-restart.js');
 loadScript('app/models-config-check.js');
@@ -195,6 +196,8 @@ export const StickScroll = globalThis.StickScroll;
 
 // app/oauth-providers.js, compaction-events.js namespace objects
 export const OAuthProviders = globalThis.OAuthProviders;
+// app/thinking-level.js namespace object (window.ThinkingLevel)
+export const ThinkingLevel = globalThis.ThinkingLevel;
 export const CompactionEvents = globalThis.CompactionEvents;
 
 // app/appearance.js exports
