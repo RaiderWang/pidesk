@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-17
+
 ### Added
 
 - **Support for omp 19.1+ `ask` forms**: newer omp sends the agent's questions as one HTML form. PiDesk now renders it in the chat (single/multiple choice with an "Other" answer, text/number/email/url/password/textarea fields, dropdowns, images and tables), checks required fields and limits before sending, and masks passwords in the answered summary. Forms with nothing to answer are cancelled with a notice instead of hanging the turn. omp 19.7 Yes/No cards (`<booldeck>`) are answered with Yes / No / Skip buttons (a skipped card is simply not submitted). When omp's own timeout expires the question is shown as "timed out" — either "submitted with the default values" or "no answer was given" — instead of a plain "cancelled", and an open question shows how long it has before it times out. Older omp versions keep working as before.
