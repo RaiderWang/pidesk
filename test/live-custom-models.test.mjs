@@ -79,6 +79,33 @@ describe('loadFromConfig', () => {
     assert.equal(customModels[1].name, 'm-b');
   });
 
+  it('marks customEfforts only for models.yml entries that list thinking efforts', async () => {
+    const yml = [
+      'providers:',
+      '  p:',
+      '    models:',
+      '      - id: with-efforts',
+      '        reasoning: true',
+      '        thinking:',
+      '          mode: effort',
+      '          efforts: [low, high]',
+      '      - id: no-thinking',
+      '        reasoning: true',
+      '      - id: empty-efforts',
+      '        reasoning: true',
+      '        thinking:',
+      '          mode: effort',
+      '          efforts: []',
+      '',
+    ].join('\n');
+    mockTauri((name) => (name === 'read_models_config' ? { content: yml } : null));
+    const { customModels } = await loadFromConfig();
+    assert.deepEqual(
+      customModels.map((m) => [m.id, m.customEfforts]),
+      [['with-efforts', true], ['no-thinking', false], ['empty-efforts', false]],
+    );
+  });
+
   it('evaluates isCurrent after the file read, not at call time', async () => {
     let active = 'other';
     let release;

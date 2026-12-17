@@ -220,6 +220,36 @@ describe('OMP Compatibility — Dynamic Thinking Levels & Model Reasoning', () =
     assert.equal(updated.thinkingLevel, 'off');
   });
 
+  it('omp 19.6+ get_state.thinkingLevels: xhigh/persistent adopted (auto dropped) and kept across get_state', () => {
+    const state = bridge.getState();
+    state.thinkingLevel = 'xhigh';
+    const model = { id: 'tl-model', provider: 'tl', reasoning: true };
+    const frame = (extra) => ({
+      command: 'get_state', success: true,
+      data: { model, isStreaming: false, thinkingLevel: 'xhigh', ...extra },
+    });
+
+    bridge._handleResponse(frame({ thinkingLevels: ['off', 'auto', 'low', 'high', 'xhigh', 'persistent'] }));
+    assert.deepEqual(bridge.getState().availableThinkingLevels, ['off', 'low', 'high', 'xhigh', 'persistent']);
+    assert.equal(bridge.getState().thinkingLevel, 'xhigh');
+
+    // A later get_state from an omp that does not report levels must not reset the list.
+    bridge._handleResponse(frame({}));
+    assert.deepEqual(bridge.getState().availableThinkingLevels, ['off', 'low', 'high', 'xhigh', 'persistent']);
+    assert.equal(bridge.getState().thinkingLevel, 'xhigh');
+  });
+
+  it('omp 19.0.x get_state (no thinkingLevels) leaves availableThinkingLevels untouched', () => {
+    const state = bridge.getState();
+    state.availableThinkingLevels = ['off', 'low', 'high'];
+    state.thinkingLevel = 'low';
+    bridge._handleResponse({
+      command: 'get_state', success: true,
+      data: { model: { id: 'legacy-model', provider: 'lg' }, isStreaming: false, thinkingLevel: 'low' },
+    });
+    assert.deepEqual(bridge.getState().availableThinkingLevels, ['off', 'low', 'high']);
+  });
+
   it('set_model to non-reasoning model resets thinkingLevel to off and queries available levels', async () => {
     const sentLines = [];
     const prevTauri = globalThis.window.__TAURI__;

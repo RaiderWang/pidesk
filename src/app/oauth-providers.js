@@ -50,6 +50,9 @@
     "snowflake",
     "gitlab-duo-agent",
     "muse-code",
+    // Added in omp 19.4.10. Kept alongside the ids omp 19.1+ dropped
+    // ("google-gemini-cli", "google-antigravity") so older omp stays covered.
+    "google-ai-ultra",
   ]);
 
   /** Built-in OAuth provider id (case/space-insensitive). */

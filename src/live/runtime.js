@@ -68,6 +68,12 @@
         turnStartTime:      null,
         activityLog:        [],                // [{ts, toolName}], pruned to 60s
         compactBackfillId:  null,              // compact msg id awaiting tokensAfter back-fill
+        // Thinking levels omp itself reported for the active model (get_state.thinkingLevels /
+        // get_available_thinking_levels), normalized; null until reported or after a model change.
+        reportedThinkingLevels:      null,
+        // True when availableThinkingLevels comes from a source that may clamp/persist the
+        // user's level (reported list, models.yml efforts, non-reasoning model) — not the fallback ladder.
+        thinkingLevelsAuthoritative: false,
         // Not touched by reset()/save()/restore(): _switchToSession sets it per switch.
         sessionFresh:       false,             // true when the active tab started fresh (no snapshot)
       },
@@ -136,6 +142,8 @@
       s.turnStartTime     = null;
       s.compactBackfillId = null;
       s.activityLog       = [];
+      s.reportedThinkingLevels      = null;
+      s.thinkingLevelsAuthoritative = false;
     }
 
     function reindexToolCards(targetList = state.messages) {
@@ -262,6 +270,8 @@
         turnStartTime: s.turnStartTime,
         activityLog:   [...s.activityLog],
         compactBackfillId: s.compactBackfillId,
+        reportedThinkingLevels:      s.reportedThinkingLevels ? [...s.reportedThinkingLevels] : null,
+        thinkingLevelsAuthoritative: s.thinkingLevelsAuthoritative,
       });
     }
 
@@ -302,6 +312,8 @@
       s.turnStartTime   = snap.turnStartTime;
       s.activityLog     = snap.activityLog;
       s.compactBackfillId = snap.compactBackfillId ?? null;
+      s.reportedThinkingLevels      = snap.reportedThinkingLevels ?? null;
+      s.thinkingLevelsAuthoritative = snap.thinkingLevelsAuthoritative ?? false;
       return true;
     }
 

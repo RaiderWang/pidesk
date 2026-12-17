@@ -142,6 +142,48 @@ describe('runtime — save / restore / reset', () => {
     assert.equal(rt.session.sessionFresh, true); // untouched by restore
   });
 
+  it('reported thinking levels travel with the tab (copied, not shared) and reset clears them', () => {
+    rt.conn.activeSessionId = 'A';
+    rt.session.reportedThinkingLevels = ['off', 'low', 'persistent'];
+    rt.session.thinkingLevelsAuthoritative = true;
+    runtime.save();
+    const snap = sessionSnapshots.get('A');
+    assert.deepEqual(snap.reportedThinkingLevels, ['off', 'low', 'persistent']);
+    assert.notEqual(snap.reportedThinkingLevels, rt.session.reportedThinkingLevels);
+    assert.equal(snap.thinkingLevelsAuthoritative, true);
+
+    rt.session.reportedThinkingLevels = ['off'];
+    rt.session.thinkingLevelsAuthoritative = false;
+    runtime.restore('A');
+    assert.deepEqual(rt.session.reportedThinkingLevels, ['off', 'low', 'persistent']);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, true);
+
+    runtime.reset();
+    assert.equal(rt.session.reportedThinkingLevels, null);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, false);
+  });
+
+  it('an old snapshot without the thinking-level fields restores to null / false', () => {
+    sessionSnapshots.set('C', {
+      messages: [], isStreaming: false, model: null, thinkingLevel: null, ctx: {}, kanban: [],
+      planMeta: {}, models: [], activity: [], sparkline: [], rpcState: null, sessionCost: null,
+      currentTps: 0, streamingBubble: null, activeToolCards: new Map(), tpsSamples: [],
+      turnStartTime: null, activityLog: [],
+    });
+    rt.session.reportedThinkingLevels = ['off', 'high'];
+    rt.session.thinkingLevelsAuthoritative = true;
+    runtime.restore('C');
+    assert.equal(rt.session.reportedThinkingLevels, null);
+    assert.equal(rt.session.thinkingLevelsAuthoritative, false);
+  });
+
+  it('thinking-level bookkeeping stays out of the UI snapshot', () => {
+    rt.session.reportedThinkingLevels = ['off', 'high'];
+    const snap = runtime.buildSnapshot();
+    assert.ok(!('reportedThinkingLevels' in snap));
+    assert.ok(!('thinkingLevelsAuthoritative' in snap));
+  });
+
   it('restoring a tab without a pending back-fill clears one left by another tab', () => {
     sessionSnapshots.set('B', {
       messages: [], isStreaming: false, model: null, thinkingLevel: null, ctx: {}, kanban: [],

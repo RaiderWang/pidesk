@@ -49,6 +49,9 @@
             maxTokens:     m.maxTokens,
             reasoning:     !!m.reasoning,
             thinking:      m.thinking,
+            // models.yml spells out the efforts: that list is the user's explicit choice and
+            // outranks what omp reports (built-in models also carry `thinking.efforts`).
+            customEfforts: Array.isArray(m.thinking?.efforts) && m.thinking.efforts.length > 0,
             input:         m.input ?? (m.images ? ["text", "image"] : ["text"]),
           });
         }

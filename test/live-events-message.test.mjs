@@ -55,8 +55,18 @@ describe('events-message — session level', () => {
     assert.deepEqual(titles, [['My chat', 'omp-1']]);
   });
 
+  it('thinking_level_changed adopts omp\'s level when the list is only the fallback ladder', () => {
+    state.availableThinkingLevels = ['off', 'low', 'medium', 'high'];
+    rt.session.thinkingLevelsAuthoritative = false;
+    state.thinkingLevel = 'low';
+    h.thinking_level_changed({ type: 'thinking_level_changed', thinkingLevel: 'xhigh' });
+    assert.equal(state.thinkingLevel, 'xhigh');
+    assert.deepEqual(prefs, [{ thinkingLevel: 'xhigh' }]);
+  });
+
   it('thinking_level_changed clamps an unsupported level to the first available and saves prefs', () => {
     state.availableThinkingLevels = ['off', 'low'];
+    rt.session.thinkingLevelsAuthoritative = true;
     state.thinkingLevel = 'low';
     h.thinking_level_changed({ type: 'thinking_level_changed', thinkingLevel: 'xhigh' });
     assert.equal(state.thinkingLevel, 'off');

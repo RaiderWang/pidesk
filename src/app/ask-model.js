@@ -111,6 +111,8 @@
   const base = (ev, time, mode) => ({
     kind: "ask", mode, id: ev.id, time,
     title: ev.title ?? "", titleKey: normalizeTitle(ev.title),
+    // omp 19.6+: the select asks for a permission (e.g. a tool approval), not an answer.
+    approval: false,
     options: [], otherRow: null, doneRow: null, multi: false,
     checked: [], checkedAuthoritative: false, otherChecked: false, otherText: null,
     prefill: "", placeholder: "", promptStyle: false, secret: false,
@@ -119,7 +121,7 @@
   });
 
   function buildFromSelect(ev, time) {
-    return { ...base(ev, time, "select"), ...parseSelect(ev) };
+    return { ...base(ev, time, "select"), ...parseSelect(ev), approval: ev.approval === true };
   }
 
   function buildFromInput(ev, time) {
@@ -183,10 +185,12 @@
    * validation re-ask shows up as a new bubble carrying its error text.
    */
   function addBubble(messages, bubble) {
-    if (bubble.mode === "select") {
+    // A permission request is a one-off question with no tool card to close it: two
+    // same-titled approvals in one turn are two requests, never rounds of one.
+    if (bubble.mode === "select" && !bubble.approval) {
       const at = messages.findLastIndex(m => m.kind === "ask");
       const prev = at >= 0 ? messages[at] : null;
-      if (prev && prev.mode === "select" && !prev.closed && prev.titleKey === bubble.titleKey
+      if (prev && prev.mode === "select" && !prev.approval && !prev.closed && prev.titleKey === bubble.titleKey
           && ["answered", "pending"].includes(bubbleState(prev))) {
         const merged = mergeRound(prev, bubble);
         return { messages: messages.map((m, i) => (i === at ? merged : m)), merged: true };
@@ -228,7 +232,8 @@
     const card = messages[cardIdx];
     if (!card || card.kind !== "tool" || card.tool !== "ask") return { messages, changed: false };
     let start = cardIdx;
-    while (start > 0 && messages[start - 1].kind === "ask" && messages[start - 1].orphan) start--;
+    while (start > 0 && messages[start - 1].kind === "ask" && messages[start - 1].orphan
+           && !messages[start - 1].approval) start--;
     if (start === cardIdx) return { messages, changed: false };
     const claimed = messages.slice(start, cardIdx).map(m => ({ ...m, orphan: false }));
     return {

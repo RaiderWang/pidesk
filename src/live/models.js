@@ -82,6 +82,57 @@
       }
     }
 
+    // ── Thinking levels ────────────────────────────────────────────────────────
+    // Sources and their authority are decided by app/thinking-level.js
+    // (`pickAvailable`); only an authoritative list may clamp the user's level.
+    const TL = window.ThinkingLevel;
+
+    // models.yml efforts the user spelled out (marked by custom-models.js), else none.
+    const customEffortsOf = m => (m?.customEfforts === true ? m.thinking?.efforts : null);
+
+    /** Publish `pick` as the level list; clamp + persist the current level only when authoritative. */
+    function adoptLevels(pick, defaultLevel) {
+      state.availableThinkingLevels = pick.levels;
+      rt.session.thinkingLevelsAuthoritative = pick.authoritative;
+      const cur = state.thinkingLevel;
+      if (!pick.authoritative || !cur || cur === "off" || pick.levels.includes(cur)) return;
+      const fallback = pick.levels.length > 1
+        ? (pick.levels.includes(defaultLevel) ? defaultLevel : pick.levels[1])
+        : "off";
+      state.thinkingLevel = fallback;
+      savePrefs({ thinkingLevel: fallback });
+      if (fallback !== "off") send({ type: "set_thinking_level", level: fallback });
+    }
+
+    /**
+     * Adopt the levels omp reported (`get_state.thinkingLevels` or
+     * `get_available_thinking_levels`). Independent of the models list, which is
+     * still empty on the first get_state. `[]` means "no effort to pick" (non-reasoning).
+     * @returns {boolean} whether the report was usable
+     */
+    function applyReportedThinkingLevels(raw) {
+      // While a set_model is in flight a report may describe the model being replaced (the
+      // startup requests are answered after restorePrefs queued the saved model). The
+      // set_model response refetches the levels for the new model, so ignore it here.
+      if (pendingSetModel.length > 0) return false;
+      if (!Array.isArray(raw)) return false;
+      const levels = raw.length === 0 ? ["off"] : TL.normalizeLevels(raw);
+      if (!levels) return false;
+      rt.session.reportedThinkingLevels = levels;
+      const m = findListedModel(state) ?? state.model;
+      adoptLevels(TL.pickAvailable({
+        reported: levels, customEfforts: customEffortsOf(m),
+        reasoning: m?.reasoning, modelEfforts: m?.thinking?.efforts,
+      }), m?.thinking?.defaultLevel);
+      return true;
+    }
+
+    // The reported list belongs to one model; forget it when the model changes.
+    function clearReportedThinkingLevels() {
+      rt.session.reportedThinkingLevels = null;
+      rt.session.thinkingLevelsAuthoritative = false;
+    }
+
     // On the first get_state of a fresh session push the user's saved model +
     // thinking level so the new omp process matches their previous choice.
     function restorePrefs() {
@@ -107,6 +158,9 @@
         // entries here (built-in/OAuth models arrive later). A stale model fails
         // the set_model and is healed in the set_model failure handler.
         sendSetModel(saved.modelProvider, saved.modelId, "restore");
+        // The levels reported so far belong to omp's default model, not to the one being
+        // restored: they must not clamp the saved level (set_model success refetches them).
+        clearReportedThinkingLevels();
         // Optimistic local update to prevent the UI flashing omp's default model.
         state.model = buildModelEntry({
           id: saved.modelId,
@@ -143,34 +197,35 @@
         input:         match.input || state.model.input,
         contextWindow: match.contextWindow || state.model.contextWindow,
         maxTokens:     match.maxTokens || state.model.maxTokens,
+        customEfforts: match.customEfforts,
       };
 
       if (!matchReasons) {
         state.availableThinkingLevels = ["off"];
+        rt.session.thinkingLevelsAuthoritative = true;
         if (state.thinkingLevel && state.thinkingLevel !== "off") {
           state.thinkingLevel = "off";
           savePrefs({ thinkingLevel: "off" });
           send({ type: "set_thinking_level", level: "off" });
         }
       } else {
-        const configuredEfforts = Array.isArray(match.thinking?.efforts) && match.thinking.efforts.length > 0
-          ? match.thinking.efforts
-          : ["low", "medium", "high"];
-        state.availableThinkingLevels = ["off", ...configuredEfforts];
+        // A list omp already reported for this model is never replaced by the fallback ladder.
+        const pick = TL.pickAvailable({
+          reported: rt.session.reportedThinkingLevels, customEfforts: customEffortsOf(match),
+          reasoning: true, modelEfforts: match.thinking?.efforts,
+        });
+        adoptLevels(pick, match.thinking?.defaultLevel);
 
         if (!prevReasoning && (state.thinkingLevel === "off" || !state.thinkingLevel)) {
-          const defaultLevel = match.thinking?.defaultLevel || configuredEfforts[0] || "off";
+          // The model's own default only counts when the list actually offers it.
+          const modelDefault = match.thinking?.defaultLevel;
+          const defaultLevel = pick.levels.includes(modelDefault)
+            ? modelDefault
+            : pick.levels.find(l => l !== "off") || "off";
           state.thinkingLevel = defaultLevel;
           savePrefs({ thinkingLevel: defaultLevel });
           if (defaultLevel !== "off") {
             send({ type: "set_thinking_level", level: defaultLevel });
-          }
-        } else if (state.thinkingLevel && state.thinkingLevel !== "off" && !state.availableThinkingLevels.includes(state.thinkingLevel)) {
-          const nextLevel = match.thinking?.defaultLevel || configuredEfforts[0] || "off";
-          state.thinkingLevel = nextLevel;
-          savePrefs({ thinkingLevel: nextLevel });
-          if (nextLevel !== "off") {
-            send({ type: "set_thinking_level", level: nextLevel });
           }
         }
       }
@@ -247,6 +302,10 @@
         const rpcModel = state.rpcState?.model;
         state.model = rpcModel ? buildModelEntry(rpcModel) : null;
         if (rpcModel) {
+          // Back on omp's own model: take its levels again (the restore attempt cleared them).
+          if (!applyReportedThinkingLevels(state.rpcState?.thinkingLevels)) {
+            send({ type: "get_available_thinking_levels" });
+          }
           syncCurrentModel();
           state.models = state.models.map(m => ({ ...m, current: m.id === rpcModel.id }));
         }
@@ -283,32 +342,14 @@
 
     function onGetAvailableThinkingLevels(data) {
       if (!Array.isArray(data?.levels)) return;
-      const customModel = findListedModel(state);
-      const customEfforts = customModel?.thinking?.efforts ?? state.model?.thinking?.efforts;
-
-      if (Array.isArray(customEfforts) && customEfforts.length > 0) {
-        state.availableThinkingLevels = ["off", ...customEfforts];
-      } else if (state.model?.reasoning === false) {
-        state.availableThinkingLevels = ["off"];
-      } else {
-        state.availableThinkingLevels = data.levels;
-      }
-      if (state.thinkingLevel && state.thinkingLevel !== "off" && !state.availableThinkingLevels.includes(state.thinkingLevel)) {
-        const fallback = state.availableThinkingLevels.length > 1
-          ? (state.model?.thinking?.defaultLevel || state.availableThinkingLevels[1] || "off")
-          : "off";
-        state.thinkingLevel = fallback;
-        savePrefs({ thinkingLevel: fallback });
-        if (fallback !== "off") {
-          send({ type: "set_thinking_level", level: fallback });
-        }
-      }
+      applyReportedThinkingLevels(data.levels);
       notify();
     }
 
     function onSetModelSuccess(data) {
       pendingSetModel.shift();
       if (!data) return;
+      clearReportedThinkingLevels(); // refetched below
       state.model  = buildModelEntry(data);
       state.models = state.models.map(m => ({ ...m, current: m.id === data.id }));
       savePrefs({ modelId: data.id, modelProvider: data.provider, modelName: data.name });
@@ -321,6 +362,7 @@
 
     function onCycleModel(data) {
       if (!data?.model) return;
+      clearReportedThinkingLevels(); // refetched below
       state.model  = buildModelEntry(data.model);
       if (data.thinkingLevel != null) state.thinkingLevel = data.thinkingLevel;
       state.models = state.models.map(m => ({ ...m, current: m.id === data.model.id }));
@@ -424,6 +466,7 @@
 
     return {
       restorePrefs, syncCurrentModel, initFetch, sendSetModel, pushThinkingLevel,
+      applyReportedThinkingLevels, clearReportedThinkingLevels,
       responseHandlers: {
         always: { set_model: onSetModelFailure },
         success: {

@@ -437,6 +437,32 @@ describe('known-key spot-checks', () => {
     assert.notEqual(zh, en);
   });
 
+  it('every omp thinking level has its own distinct label in en and zh-CN (xhigh vs max)', () => {
+    const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
+    const labels = {};
+    for (const loc of ['en', 'zh-CN']) {
+      setLocale(loc);
+      labels[loc] = levels.map((l) => t(`chrome.status.thinking.${l}`));
+      labels[loc].forEach((text, i) => assert.notEqual(text, `chrome.status.thinking.${levels[i]}`, `${loc} ${levels[i]}`));
+      assert.equal(new Set(labels[loc]).size, levels.length, `${loc} labels must be distinct`);
+    }
+    setLocale('en');
+    assert.deepEqual(labels.en.slice(5), ['xhigh', 'max', 'persistent']);
+    levels.slice(2).forEach((l, i) => assert.notEqual(labels['zh-CN'][i + 2], labels.en[i + 2], l));
+    assert.equal(t('composer.thinking.persistentHint'), 'long-horizon reasoning mode');
+    setLocale('zh-CN');
+    assert.equal(t('composer.thinking.persistentHint'), '长程推理模式');
+    setLocale('en');
+  });
+
+  it('chat.approval badge resolves in en and zh-CN', () => {
+    setLocale('en');
+    assert.equal(t('chat.approval'), 'permission request');
+    setLocale('zh-CN');
+    assert.equal(t('chat.approval'), '权限审批');
+    setLocale('en');
+  });
+
   it('thinking mode and model reasoning keys resolve in en and zh-CN', () => {
     setLocale('en');
     assert.equal(t('composer.thinkingUnsupported'), 'Thinking mode is not supported by current model');
