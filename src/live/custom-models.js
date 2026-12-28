@@ -66,34 +66,16 @@
   function mergeModels(baseList, { customModels } = {}) {
     const modelKey = m => `${m.provider || ""}/${m.id || ""}`;
     const customMap = new Map((customModels || []).map(m => [modelKey(m), m]));
-    const customById = new Map((customModels || []).map(m => [m.id, m]));
 
-    // Retain all base models (including OAuth & builtins), enriching matching ones with custom metadata
+    // Same id under another provider is a different model: match on provider + id only.
     const merged = (baseList || []).map(m => {
       const key = modelKey(m);
-      if (customMap.has(key)) {
-        const custom = customMap.get(key);
-        customMap.delete(key);
-        customById.delete(m.id);
-        return { ...m, ...custom };
-      }
-      if (customById.has(m.id)) {
-        const custom = customById.get(m.id);
-        customMap.delete(modelKey(custom));
-        customById.delete(m.id);
-        return { ...m, ...custom };
-      }
-      return m;
+      const custom = customMap.get(key);
+      if (!custom) return m;
+      customMap.delete(key);
+      return { ...m, ...custom };
     });
-
-    // Append any additional custom models not present in baseList
-    for (const cm of customMap.values()) {
-      if (customById.has(cm.id)) {
-        merged.push(cm);
-        customById.delete(cm.id);
-      }
-    }
-    return merged;
+    return [...merged, ...customMap.values()];
   }
 
   window._Live = window._Live || {};
