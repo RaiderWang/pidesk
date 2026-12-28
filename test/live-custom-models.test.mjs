@@ -150,10 +150,13 @@ describe('mergeModels', () => {
     assert.equal(out[0].name, 'A');
   });
 
-  it('matches by id alone when the provider differs', () => {
+  it('same id under different providers: both kept, no cross-provider merge', () => {
     const out = mergeModels([{ id: 'a', provider: 'p', name: 'A' }], { customModels: [custom('a', 'other')] });
-    assert.equal(out.length, 1);
-    assert.equal(out[0].name, 'a-custom');
+    assert.equal(out.length, 2, 'base and custom both present');
+    assert.equal(out[0].provider, 'p', 'base entry untouched');
+    assert.equal(out[0].name, 'A');
+    assert.equal(out[1].provider, 'other', 'custom appended');
+    assert.equal(out[1].name, 'a-custom');
   });
 
   it('appends custom models absent from the base list', () => {
@@ -166,5 +169,48 @@ describe('mergeModels', () => {
     assert.deepEqual(mergeModels(undefined), []);
     assert.deepEqual(mergeModels([{ id: 'a' }]), [{ id: 'a' }]);
     assert.deepEqual(mergeModels([{ id: 'a' }], { customModels: [] }), [{ id: 'a' }]);
+  });
+
+  it('screenshot scenario: auth + cliproxyapi same id, auth stays intact, cliproxyapi enriched', () => {
+    const base = [
+      { id: 'deepseek-flash', provider: 'authprov', name: 'DeepSeek-Flash (auth)', reasoning: true },
+      { id: 'agnes-3.0-flash', provider: 'cliproxyapi', name: 'agnes' },
+      { id: 'deepseek-flash', provider: 'cliproxyapi', name: 'DeepSeek-Flash' },
+    ];
+    const customModels = [
+      { id: 'agnes-3.0-flash', provider: 'cliproxyapi', name: 'agnes-3.0-flash', contextWindow: 128000 },
+      { id: 'deepseek-flash', provider: 'cliproxyapi', name: 'deepseek-flash', contextWindow: 64000 },
+    ];
+    const out = mergeModels(base, { customModels });
+    assert.equal(out.length, 3, 'no duplicates introduced');
+    const keys = out.map((m) => `${m.provider}/${m.id}`);
+    assert.deepEqual(keys, ['authprov/deepseek-flash', 'cliproxyapi/agnes-3.0-flash', 'cliproxyapi/deepseek-flash']);
+    // auth entry untouched
+    assert.equal(out[0].name, 'DeepSeek-Flash (auth)');
+    assert.equal(out[0].reasoning, true);
+    assert.equal(out[0].contextWindow, undefined);
+    // cliproxyapi entries enriched with custom config
+    assert.equal(out[1].name, 'agnes-3.0-flash');
+    assert.equal(out[1].contextWindow, 128000);
+    assert.equal(out[2].name, 'deepseek-flash');
+    assert.equal(out[2].contextWindow, 64000);
+  });
+
+  it('two custom providers with the same model id: both appended', () => {
+    const customModels = [custom('m', 'provA'), custom('m', 'provB')];
+    const out = mergeModels([], { customModels });
+    assert.equal(out.length, 2);
+    assert.deepEqual(out.map((m) => m.provider), ['provA', 'provB']);
+  });
+
+  it('idempotent: merging an already-merged list again produces the same result', () => {
+    const base = [
+      { id: 'deepseek-flash', provider: 'authprov', name: 'Auth Flash' },
+      { id: 'deepseek-flash', provider: 'cliproxyapi', name: 'Proxy Flash' },
+    ];
+    const customData = { customModels: [custom('deepseek-flash', 'cliproxyapi', { contextWindow: 64000 })] };
+    const first = mergeModels(base, customData);
+    const second = mergeModels(first, customData);
+    assert.deepEqual(second, first, 're-merge must not change the list');
   });
 });

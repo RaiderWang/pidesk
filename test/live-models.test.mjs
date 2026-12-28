@@ -219,6 +219,31 @@ describe('models — syncCurrentModel', () => {
     assert.deepEqual(state.model, { id: 'm' });
     assert.equal(sent.length, 0);
   });
+
+  it('same id under another provider: no cross-provider sync, reasoning not clobbered', () => {
+    state.model = { id: 'deepseek-flash', provider: 'authprov', reasoning: true };
+    state.models = [
+      { id: 'deepseek-flash', provider: 'cliproxyapi', name: 'ds-custom', reasoning: false },
+    ];
+    state.thinkingLevel = 'high';
+    h.syncCurrentModel();
+    assert.equal(state.model.provider, 'authprov', 'provider unchanged');
+    assert.equal(state.model.name, undefined, 'name not overwritten to ds-custom');
+    assert.equal(state.model.reasoning, true, 'reasoning unchanged');
+    assert.equal(state.thinkingLevel, 'high', 'thinkingLevel unchanged');
+    assert.deepEqual(state.availableThinkingLevels, [], 'levels untouched');
+    assert.equal(sent.length, 0, 'no set_thinking_level sent');
+    assert.equal(saved.length, 0, 'no prefs written');
+  });
+
+  it('current model without provider matches by id (omp < 19 compat)', () => {
+    state.model = { id: 'm' };
+    state.models = [{ id: 'm', provider: 'p', name: 'Listed', reasoning: true, thinking: { efforts: ['low', 'high'] } }];
+    h.syncCurrentModel();
+    assert.equal(state.model.name, 'Listed');
+    assert.equal(state.model.provider, 'p');
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'high']);
+  });
 });
 
 describe('models — restorePrefs', () => {
@@ -289,6 +314,19 @@ describe('models — omp-reported thinking levels', () => {
     assert.equal(h.applyReportedThinkingLevels(['auto']), false);
     assert.deepEqual(state.availableThinkingLevels, ['off', 'low']);
     assert.equal(rt.session.reportedThinkingLevels, null);
+  });
+
+  it('cross-provider same id: reported levels not clipped by another provider\'s customEfforts', () => {
+    state.model = { id: 'deepseek-flash', provider: 'authprov', reasoning: true };
+    state.models = [
+      { id: 'deepseek-flash', provider: 'cliproxyapi', customEfforts: true, reasoning: true, thinking: { efforts: ['low'] } },
+    ];
+    state.thinkingLevel = 'high';
+    assert.equal(h.applyReportedThinkingLevels(['off', 'low', 'medium', 'high']), true);
+    assert.deepEqual(state.availableThinkingLevels, ['off', 'low', 'medium', 'high']);
+    assert.equal(state.thinkingLevel, 'high', 'level not clamped');
+    assert.equal(saved.length, 0, 'no prefs written');
+    assert.equal(sent.length, 0, 'no set_thinking_level sent');
   });
 
   it('syncCurrentModel (get_state / get_available_models) does not replace a reported list', () => {

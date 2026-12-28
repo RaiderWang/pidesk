@@ -36,8 +36,7 @@
   // provider matches by id alone.
   function findListedModel(state) {
     if (!state.model || !Array.isArray(state.models)) return undefined;
-    return state.models.find(m => m.id === state.model.id && (!state.model.provider || m.provider === state.model.provider))
-      || state.models.find(m => m.id === state.model.id);
+    return state.models.find(m => m.id === state.model.id && (!state.model.provider || m.provider === state.model.provider));
   }
 
   /**
