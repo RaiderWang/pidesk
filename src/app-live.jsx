@@ -142,13 +142,21 @@ function App() {
   // ── In-app updates (silent check on boot + every 24h unless disabled) ─────
   const updater = useUpdater({ autoUpdate: t.autoUpdate !== false });
 
+  const [shortcutDefaults, setShortcutDefaults] = React.useState({
+    quick_bar: TWEAK_DEFAULTS.quickBarShortcut,
+    screenshot: TWEAK_DEFAULTS.screenshotShortcut,
+  });
+
   React.useEffect(() => {
     if (!window.__TAURI__) return;
+    window.__TAURI__.core.invoke("get_default_shortcuts").then((sc) => {
+      if (sc) setShortcutDefaults(sc);
+    }).catch(() => {});
     window.__TAURI__.core.invoke("get_shortcuts").then((sc) => {
       if (sc) {
         setTweak({
-          quickBarShortcut: sc.quick_bar || "CmdOrCtrl+Shift+Space",
-          screenshotShortcut: sc.screenshot || "Alt+S",
+          quickBarShortcut: sc.quick_bar || TWEAK_DEFAULTS.quickBarShortcut,
+          screenshotShortcut: sc.screenshot || TWEAK_DEFAULTS.screenshotShortcut,
         });
       }
     }).catch(() => {});
@@ -159,8 +167,8 @@ function App() {
       const sc = ev.payload;
       if (sc) {
         setTweak({
-          quickBarShortcut: sc.quick_bar || "CmdOrCtrl+Shift+Space",
-          screenshotShortcut: sc.screenshot || "Alt+S",
+          quickBarShortcut: sc.quick_bar || TWEAK_DEFAULTS.quickBarShortcut,
+          screenshotShortcut: sc.screenshot || TWEAK_DEFAULTS.screenshotShortcut,
         });
       }
     }).then(u => { unlisten = u; });
@@ -785,8 +793,8 @@ function App() {
         <TweakSection label={window.t("tweaks.section.shortcuts", null, "Shortcuts")}>
           <TweakShortcut
             label={window.t("tweaks.shortcut.quickBar", null, "Toggle Quick Bar")}
-            value={t.quickBarShortcut || "CmdOrCtrl+Shift+Space"}
-            defaultValue="CmdOrCtrl+Shift+Space"
+            value={t.quickBarShortcut || shortcutDefaults.quick_bar}
+            defaultValue={shortcutDefaults.quick_bar}
             onChange={async (newVal) => {
               if (window.__TAURI__) {
                 await window.__TAURI__.core.invoke("set_shortcut", { kind: "quick_bar", shortcut: newVal });
@@ -796,8 +804,8 @@ function App() {
           />
           <TweakShortcut
             label={window.t("tweaks.shortcut.screenshot", null, "Region screenshot")}
-            value={t.screenshotShortcut || "Alt+S"}
-            defaultValue="Alt+S"
+            value={t.screenshotShortcut || shortcutDefaults.screenshot}
+            defaultValue={shortcutDefaults.screenshot}
             onChange={async (newVal) => {
               if (window.__TAURI__) {
                 await window.__TAURI__.core.invoke("set_shortcut", { kind: "screenshot", shortcut: newVal });

@@ -19,12 +19,54 @@ import { fileURLToPath } from 'url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SRC = join(__dirname, '../src');
 
-// Load script in global scope
+// Load real i18n and shortcut-util in global scope
 globalThis.window = globalThis;
+const i18nCode = readFileSync(join(SRC, 'i18n.js'), 'utf-8');
+new Function(i18nCode)();
 const code = readFileSync(join(SRC, 'design/tweaks/shortcut-util.js'), 'utf-8');
 new Function(code)();
 
-const { parseKeyCombo, formatDisplayShortcut, matchesShortcut, normalizeKey } = globalThis.ShortcutUtil;
+const {
+  parseKeyCombo, formatDisplayShortcut, matchesShortcut, normalizeKey,
+  defaultQuickBarShortcut, formatShortcutError,
+} = globalThis.ShortcutUtil;
+
+describe('formatShortcutError', () => {
+  it('interpolates conflict, duplicate, and invalid keys via real i18n (en & zh)', () => {
+    const prev = globalThis.I18N.getLocale();
+    try {
+      globalThis.I18N.setLocale('en');
+      const enConflict = formatShortcutError('shortcut_conflict:Alt+S', globalThis.t);
+      assert.ok(!enConflict.includes('{') && !enConflict.includes('}'), `stray braces in: ${enConflict}`);
+      assert.ok(enConflict.includes('S') && enConflict.includes('already in use'));
+      assert.equal(formatShortcutError('shortcut_duplicate', globalThis.t), 'Already assigned to the other shortcut');
+      assert.equal(formatShortcutError('Couldn\'t recognize "ContextMenu" (https://github.com/tauri-apps/muda)', globalThis.t), 'Unsupported shortcut');
+      assert.equal(formatShortcutError(null, globalThis.t), 'Unsupported shortcut');
+
+      globalThis.I18N.setLocale('zh-CN');
+      const zhConflict = formatShortcutError('shortcut_conflict:Alt+S', globalThis.t);
+      assert.ok(!zhConflict.includes('{') && !zhConflict.includes('}'), `stray braces in: ${zhConflict}`);
+      assert.ok(zhConflict.includes('S') && zhConflict.includes('已被其他应用占用'));
+      assert.equal(formatShortcutError('shortcut_duplicate', globalThis.t), '已被另一功能占用');
+      assert.equal(formatShortcutError('unsupported key', globalThis.t), '不支持的快捷键');
+      assert.equal(formatShortcutError(new Error('boom'), globalThis.t), '不支持的快捷键');
+    } finally {
+      globalThis.I18N.setLocale(prev);
+    }
+  });
+});
+
+describe('defaultQuickBarShortcut', () => {
+  it('uses Ctrl+Alt+Space on Linux', () => {
+    assert.equal(defaultQuickBarShortcut('Linux aarch64'), 'CmdOrCtrl+Alt+Space');
+  });
+
+  it('keeps Ctrl+Shift+Space elsewhere', () => {
+    for (const platform of ['Win32', 'MacIntel', '', undefined]) {
+      assert.equal(defaultQuickBarShortcut(platform), 'CmdOrCtrl+Shift+Space');
+    }
+  });
+});
 
 describe('normalizeKey', () => {
   it('returns empty string for modifier keys', () => {
@@ -49,9 +91,21 @@ describe('normalizeKey', () => {
     assert.equal(normalizeKey('F1'), 'F1');
     assert.equal(normalizeKey('f12'), 'F12');
   });
+
+  it('normalizes shifted punctuation by physical key code', () => {
+    assert.equal(normalizeKey('+', 'Equal'), '=');
+    assert.equal(normalizeKey('?', 'Slash'), '/');
+    assert.equal(normalizeKey('_', 'Minus'), '-');
+    assert.equal(normalizeKey('{', 'BracketLeft'), '[');
+    assert.equal(normalizeKey('~', 'Backquote'), '`');
+  });
 });
 
 describe('parseKeyCombo', () => {
+  it('parses Ctrl+Shift+= using physical Equal code', () => {
+    const e = { key: '+', code: 'Equal', ctrlKey: true, altKey: false, shiftKey: true, metaKey: false };
+    assert.equal(parseKeyCombo(e), 'CmdOrCtrl+Shift+=');
+  });
   it('parses single non-modifier key', () => {
     const e = { key: 's', code: 'KeyS', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
     assert.equal(parseKeyCombo(e), 'S');

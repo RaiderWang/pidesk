@@ -27,6 +27,12 @@
     "screenshotShortcut": "Alt+S"
   }/*EDITMODE-END*/;
 
+  // The EDITMODE block must stay static JSON, so the platform-specific
+  // Quick Bar default is applied on top of it.
+  TWEAK_DEFAULTS.quickBarShortcut =
+    window.ShortcutUtil?.defaultQuickBarShortcut(window.navigator?.platform) ||
+    TWEAK_DEFAULTS.quickBarShortcut;
+
   const NULL_MODEL    = { id: "", name: "–", provider: "", note: "", latency: 0, current: false };
   const EMPTY_PROJECT = { id: "", name: "PiDesk", path: "", color: "var(--accent)", branch: "" };
   const NULL_PEER     = { project: "—", title: "no peer session", activity: "edit · idle", tps: 0, todo: { done: 0, total: 1 } };

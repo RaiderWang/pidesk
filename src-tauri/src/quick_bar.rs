@@ -137,12 +137,27 @@ fn get_or_create(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         {
             let _ = hide_and_reset(&app_handle, &win_clone);
         }
+        // GTK3 clears the focused child widget on `hide()`.
+        // `WebviewWindow::set_focus()` only focuses the `GtkWindow` (and `tao`
+        // skips it while `show()` is still queued), so without re-grabbing
+        // focus on the child webview the first keystroke after re-show is
+        // consumed by GTK instead of reaching the page.
+        #[cfg(target_os = "linux")]
+        if matches!(event, tauri::WindowEvent::Focused(true)) {
+            let webview: &tauri::Webview = win_clone.as_ref();
+            let _ = webview.set_focus();
+        }
     });
 
     Ok(win)
 }
 
 /// Reposition the window to the primary monitor's center-top area.
+///
+/// Main thread only: `primary_monitor()` converts the monitor handle on the
+/// *calling* thread, and on Linux that reads `_NET_WORKAREA` through GDK.
+/// Doing so off the main thread corrupts GTK's X connection and aborts the
+/// process with a `Gdk-ERROR`.
 fn reposition(win: &tauri::WebviewWindow) -> Result<(), String> {
     let monitor = win
         .primary_monitor()
@@ -182,14 +197,28 @@ pub fn warm_up(app: &AppHandle) -> Result<(), String> {
 /// Toggle the Quick Bar: show (with reposition) if hidden, hide if visible.
 /// Emits `quickbar://show` to the Quick Bar webview so the frontend can
 /// reset its state (clear input, result, mode) on each fresh invocation.
+///
+/// Callable from any thread: the global-shortcut and tray-timer callbacks run
+/// on their own threads, so the work is dispatched to the main thread (see
+/// [`reposition`]). Failures there are logged rather than returned.
 #[tauri::command]
 pub fn toggle_quick_bar(app: AppHandle) -> Result<(), String> {
-    let win = get_or_create(&app)?;
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Err(e) = toggle_on_main_thread(&handle) {
+            eprintln!("[pidesk] quick-bar toggle failed: {e}");
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+fn toggle_on_main_thread(app: &AppHandle) -> Result<(), String> {
+    let win = get_or_create(app)?;
     let visible = win.is_visible().unwrap_or(false);
     if visible {
-        hide_and_reset(&app, &win)
+        hide_and_reset(app, &win)
     } else {
-        store_busy(&app, false);
+        store_busy(app, false);
         // Reset to minimum height each time it appears. Sizing/reposition
         // are cosmetic best-effort steps — if either fails (e.g. a
         // transient monitor/size query right after creation) we still
@@ -245,6 +274,9 @@ pub fn set_quick_bar_busy(state: State<'_, QuickBarState>, busy: bool) {
 /// Resize the Quick Bar's height (e.g. when the result area expands).
 /// `height` is the card's content height (without the gutter), clamped to
 /// [`MIN_HEIGHT`, `MAX_HEIGHT`].
+///
+/// Must stay a synchronous command: those run on the main thread, which
+/// [`reposition`] requires. Making it `async` brings the Linux crash back.
 #[tauri::command]
 pub fn set_quick_bar_height(app: AppHandle, height: f64) -> Result<(), String> {
     let win = app

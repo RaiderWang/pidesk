@@ -254,6 +254,7 @@ function QuickBarApp() {
     if (window.QuickBarInput.isComposingEvent(e)) return;
 
     if (e.key === "Escape") {
+      e.preventDefault();
       if (streaming) {
         handleAbort();
       } else {
@@ -298,6 +299,32 @@ function QuickBarApp() {
       default:
     }
   }, [streaming, screenMode, screenshotShortcut, handleSubmit, handleAbort, handleEscalate, triggerRegionCapture]);
+
+  // Fallback Escape handler when focus sits outside the textarea (e.g. buttons,
+  // result pane, or document.body), and restore textarea focus on window focus.
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.defaultPrevented || window.QuickBarInput.isComposingEvent(e)) return;
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (streaming) {
+        handleAbort();
+      } else {
+        window.__TAURI__?.core.invoke("hide_quick_bar").catch(() => {});
+      }
+    };
+    const onFocus = () => {
+      if (document.activeElement === document.body || !document.activeElement) {
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [streaming, handleAbort]);
 
   window.useAutoHeight();
   window.useBusyReport(streaming || capturing);

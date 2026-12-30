@@ -31,7 +31,9 @@ function TweakShortcut({ label, value, defaultValue, onChange }) {
     setErrorMsg(null);
 
     Promise.resolve(onChange(combo)).catch((err) => {
-      const msg = typeof err === "string" ? err : (err?.message || "Invalid shortcut");
+      const msg = window.ShortcutUtil?.formatShortcutError
+        ? window.ShortcutUtil.formatShortcutError(err, window.t)
+        : (typeof err === "string" ? err : (err?.message || "Invalid shortcut"));
       setErrorMsg(msg);
       setTimeout(() => setErrorMsg(null), 3500);
     });
@@ -53,7 +55,9 @@ function TweakShortcut({ label, value, defaultValue, onChange }) {
     if (!defaultValue || defaultValue === value) return;
     setErrorMsg(null);
     Promise.resolve(onChange(defaultValue)).catch((err) => {
-      const msg = typeof err === "string" ? err : (err?.message || "Invalid shortcut");
+      const msg = window.ShortcutUtil?.formatShortcutError
+        ? window.ShortcutUtil.formatShortcutError(err, window.t)
+        : (typeof err === "string" ? err : (err?.message || "Invalid shortcut"));
       setErrorMsg(msg);
       setTimeout(() => setErrorMsg(null), 3500);
     });

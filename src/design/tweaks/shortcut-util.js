@@ -7,6 +7,23 @@
 
   var IS_MAC = typeof navigator !== "undefined" && /Mac|iPod|iPhone|iPad/.test(navigator.platform || "");
 
+  // Map physical punctuation `code` values so Shift+punctuation (e.g.
+  // Ctrl+Shift+= producing key="+") stays canonical across JS, Qt, and
+  // global-hotkey parsers.
+  var PUNCT_CODE_MAP = {
+    Minus: "-",
+    Equal: "=",
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    Backquote: "`",
+  };
+
   /**
    * Normalize an event key name to a canonical shortcut token.
    * Returns empty string if the key is just a modifier.
@@ -31,6 +48,10 @@
     // Handle digits: Digit1 -> '1'
     if (code && code.indexOf("Digit") === 0) {
       return code.slice(5);
+    }
+    // Handle punctuation by physical key code (avoids '+' / '?' when Shift is held)
+    if (code && Object.prototype.hasOwnProperty.call(PUNCT_CODE_MAP, code)) {
+      return PUNCT_CODE_MAP[code];
     }
     // Handle Function keys F1-F12
     if (/^f[1-9][0-2]?$/i.test(key)) {
@@ -121,7 +142,41 @@
     return true;
   }
 
+  /**
+   * Translate backend shortcut error codes into localized messages.
+   * Mirrors `ERR_CONFLICT_PREFIX` / `ERR_DUPLICATE` in `shortcut_backend.rs`.
+   */
+  function formatShortcutError(err, tFn) {
+    var raw = typeof err === "string" ? err : (err && err.message ? err.message : "");
+    var translate = typeof tFn === "function" ? tFn : (typeof window !== "undefined" ? window.t : null);
+    if (raw === "shortcut_duplicate") {
+      return translate
+        ? translate("tweaks.shortcut.err.duplicate", null, "Already assigned to the other shortcut")
+        : "Already assigned to the other shortcut";
+    }
+    var prefix = "shortcut_conflict:";
+    if (raw.indexOf(prefix) === 0) {
+      var key = formatDisplayShortcut(raw.slice(prefix.length)) || raw.slice(prefix.length);
+      return translate
+        ? translate("tweaks.shortcut.err.conflict", { key: key }, key + " is already in use by another app")
+        : (key + " is already in use by another app");
+    }
+    return translate
+      ? translate("tweaks.shortcut.err.invalid", null, "Unsupported shortcut")
+      : "Unsupported shortcut";
+  }
+
+  /**
+   * Static fallback for the Quick Bar default until `get_default_shortcuts`
+   * answers. Mirrors DEFAULT_QUICK_BAR_SHORTCUT in src-tauri/src/shortcut.rs.
+   */
+  function defaultQuickBarShortcut(platform) {
+    return /linux/i.test(platform || "") ? "CmdOrCtrl+Alt+Space" : "CmdOrCtrl+Shift+Space";
+  }
+
   window.ShortcutUtil = {
+    defaultQuickBarShortcut: defaultQuickBarShortcut,
+    formatShortcutError: formatShortcutError,
     parseKeyCombo: parseKeyCombo,
     formatDisplayShortcut: formatDisplayShortcut,
     matchesShortcut: matchesShortcut,

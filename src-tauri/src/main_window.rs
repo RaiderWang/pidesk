@@ -27,17 +27,19 @@ pub fn show_main_window(app: AppHandle) {
     show(&app);
 }
 
-/// App-level run-event hook. On macOS, clicking the Dock icon (or
-/// re-launching from Finder) emits `Reopen`; bring the main window back even
-/// if it was hidden to the tray.
+/// App-level run-event hook.
+/// - On macOS, clicking the Dock icon (or re-launching from Finder) emits
+///   `Reopen`; bring the main window back even if it was hidden to the tray.
+/// - On exit, release any native global shortcuts owned by this process.
 #[allow(clippy::needless_pass_by_value)] // signature fixed by `App::run`
 pub fn on_run_event(app: &AppHandle, event: tauri::RunEvent) {
     #[cfg(target_os = "macos")]
     if matches!(event, tauri::RunEvent::Reopen { .. }) {
         show(app);
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, event);
+    if matches!(event, tauri::RunEvent::Exit) {
+        crate::shortcut::cleanup(app);
+    }
 }
 
 /// Hide the main window to the tray (removing the Dock icon on macOS).

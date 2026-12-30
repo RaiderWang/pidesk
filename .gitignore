@@ -48,6 +48,7 @@ omp-session-*.html
 
 # Local research docs and agent-internal plans (never commit)
 docs/
+doc/
 .agents/
 
 # ── Nucleus MCP index (local tool state) ─────────────────────────────────────

@@ -28,6 +28,10 @@ mod screenshot_kwin;
 mod session_copy;
 mod session_export;
 mod shortcut;
+mod shortcut_backend;
+#[cfg(target_os = "linux")]
+mod shortcut_kglobalaccel;
+mod shortcut_qt_key;
 mod tray;
 mod update;
 
@@ -299,6 +303,7 @@ pub fn run() {
         .manage(FileWatcherState::new())
         .manage(screenshot::ScreenshotState::default())
         .manage(quick_bar::QuickBarState::default())
+        .manage(shortcut::ShortcutState::default())
         .invoke_handler(tauri::generate_handler![
             send_command,
             start_session,
@@ -335,6 +340,7 @@ pub fn run() {
             tray::set_tray_activity,
             main_window::show_main_window,
             shortcut::get_shortcuts,
+            shortcut::get_default_shortcuts,
             shortcut::set_shortcut,
             shortcut::get_quick_bar_shortcut,
             shortcut::set_quick_bar_shortcut,
