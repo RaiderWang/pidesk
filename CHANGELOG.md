@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Screenshot crashes PiDesk on Kylin V10 SP1 (UKUI Wayland)**: the `xcap` crate's Wayland path panics on UKUI because the compositor only provides `zxdg_output_manager_v1` v2 (libwayshot requires v3), and `panic = "abort"` in release kills the entire process. PiDesk now detects UKUI + Wayland at runtime and routes screen capture through the compositor's `org.ukui.kwin.Screenshot` D-Bus interface instead, avoiding `xcap` entirely. The screenshot overlay also uses `fullscreen(true)` on Linux (previously Windows-only).
 - **A custom model with the same id as a model under another provider caused duplicate entries and wrong highlights**: when `models.yml` declared a model id that also existed under another provider (e.g. an OAuth login), the merge rewrote the other entry's provider and name, producing two rows with different names but the same provider under a single group — both highlighted on selection and neither pointing to the original model. The model list now matches strictly by provider + id; the same id under different providers stays as two separate, independently selectable entries. The current-model sync had the same cross-provider fallback and could also overwrite capabilities (e.g. marking a reasoning model as non-reasoning), which is also fixed.
 
 ## [0.5.5] - 2026-12-17

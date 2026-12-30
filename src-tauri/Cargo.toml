@@ -20,7 +20,7 @@ notify = "6"
 gix = "0.83"
 open = "5"
 xcap = "0.9"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 base64 = "0.22"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
@@ -39,6 +39,9 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Environment",
   "Win32_System_Threading",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = true }
 
 [profile.release]
 opt-level = 3

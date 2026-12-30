@@ -151,8 +151,25 @@ pub fn encode_jpeg_base64(img: &RgbaImage, quality: u8) -> Result<String, String
     Ok(base64::engine::general_purpose::STANDARD.encode(&buf))
 }
 
-/// Capture the primary screen into an RGBA buffer.
-pub fn capture_primary_screen() -> Result<RgbaImage, String> {
+/// Capture the primary screen using the backend selected at preparation time.
+///
+/// Dispatches to the UKUI `KWin` D-Bus path or the standard `xcap` path.
+pub fn capture_primary_screen(prep: &CapturePrep) -> Result<RgbaImage, String> {
+    use crate::screenshot_backend::ScreenshotBackend;
+
+    match prep.backend {
+        #[cfg(target_os = "linux")]
+        ScreenshotBackend::UkuiKwin => crate::screenshot_kwin::capture_primary(prep.primary_rect),
+        #[cfg(not(target_os = "linux"))]
+        ScreenshotBackend::UkuiKwin => {
+            Err("UKUI KWin backend is only available on Linux".to_string())
+        }
+        ScreenshotBackend::Xcap => capture_primary_screen_xcap(),
+    }
+}
+
+/// Standard xcap-based capture (works on X11, non-UKUI Wayland, Windows, macOS).
+fn capture_primary_screen_xcap() -> Result<RgbaImage, String> {
     let monitors = xcap::Monitor::all().map_err(|e| format!("failed to list monitors: {e}"))?;
     let primary = monitors
         .into_iter()
@@ -161,6 +178,36 @@ pub fn capture_primary_screen() -> Result<RgbaImage, String> {
     primary
         .capture_image()
         .map_err(|e| format!("screen capture failed: {e}"))
+}
+
+/// Pre-computed capture parameters, created before entering `spawn_blocking`.
+pub struct CapturePrep {
+    backend: crate::screenshot_backend::ScreenshotBackend,
+    /// Only used by the `KWin` backend; `None` means single-monitor or
+    /// primary unknown → full-screen capture.
+    #[cfg(target_os = "linux")]
+    primary_rect: Option<crate::screenshot_kwin::MonitorRect>,
+}
+
+/// Choose backend and (on Linux) query primary monitor bounds.
+///
+/// Safe to call from any thread: the Linux path uses
+/// `app.run_on_main_thread` to read GDK state on the GTK main thread.
+pub fn prepare_capture(app: &AppHandle) -> CapturePrep {
+    let backend = crate::screenshot_backend::choose_backend_from_env();
+    // Suppress the unused-variable warning on Windows / macOS where `app`
+    // is only needed in the Linux cfg block below.
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    CapturePrep {
+        #[cfg(target_os = "linux")]
+        primary_rect: if backend == crate::screenshot_backend::ScreenshotBackend::UkuiKwin {
+            crate::screenshot_kwin::primary_monitor_rect(app)
+        } else {
+            None
+        },
+        backend,
+    }
 }
 
 /// Determine whether the target window should be re-shown when region capture is cancelled.
@@ -176,6 +223,7 @@ pub const fn should_restore_target_on_cancel(target_was_visible: bool) -> bool {
 /// Temporarily hides Quick Bar during capture.
 #[tauri::command]
 pub async fn capture_screen(app: AppHandle) -> Result<String, String> {
+    let prep = prepare_capture(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let qb_opt = app.get_webview_window(QUICK_BAR_LABEL);
         if let Some(ref qb) = qb_opt {
@@ -183,7 +231,7 @@ pub async fn capture_screen(app: AppHandle) -> Result<String, String> {
         }
         std::thread::sleep(Duration::from_millis(150));
 
-        let raw = capture_primary_screen();
+        let raw = capture_primary_screen(&prep);
 
         if let Some(ref qb) = qb_opt {
             let _ = qb.show();
@@ -218,14 +266,14 @@ pub fn get_or_create_overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
         .skip_taskbar(true)
         .visible(false);
 
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let builder = builder.fullscreen(true);
 
         let win = builder
             .build()
             .map_err(|e| format!("failed to build overlay window: {e}"))?;
 
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "macos")]
         {
             if let Ok(Some(monitor)) = win.primary_monitor() {
                 let _ = win.set_position(tauri::Position::Physical(*monitor.position()));
@@ -256,6 +304,7 @@ pub async fn begin_region_capture(app: &AppHandle, target: CaptureTarget) -> Res
             .unwrap_or(false),
     };
     let restore_on_cancel = should_restore_target_on_cancel(target_was_visible);
+    let prep = prepare_capture(app);
 
     let raw_img_res = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
@@ -276,7 +325,7 @@ pub async fn begin_region_capture(app: &AppHandle, target: CaptureTarget) -> Res
                 }
             }
             std::thread::sleep(Duration::from_millis(150));
-            capture_primary_screen()
+            capture_primary_screen(&prep)
         }
     })
     .await
@@ -327,10 +376,10 @@ pub async fn begin_region_capture(app: &AppHandle, target: CaptureTarget) -> Res
     }
 
     let win = get_or_create_overlay(app)?;
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     let _ = win.set_fullscreen(true);
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
         if let Ok(Some(monitor)) = win.primary_monitor() {
             let _ = win.set_position(tauri::Position::Physical(*monitor.position()));

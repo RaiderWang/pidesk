@@ -22,6 +22,9 @@ mod quick_bar;
 mod review;
 mod saved_sessions;
 mod screenshot;
+mod screenshot_backend;
+#[cfg(target_os = "linux")]
+mod screenshot_kwin;
 mod session_copy;
 mod session_export;
 mod shortcut;
