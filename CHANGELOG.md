@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-31
+
 ### Changed
 
 - **Linux default Quick Bar hotkey is now `Ctrl+Alt+Space`**: `Ctrl+Shift+Space` also toggled the fcitx input method. Windows and macOS keep `Ctrl+Shift+Space`. If you have ever changed a shortcut, your saved value is kept — change it in Tweaks → Shortcuts.
