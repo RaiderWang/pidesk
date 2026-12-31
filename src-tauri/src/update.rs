@@ -137,6 +137,7 @@ pub async fn check_update(
         .on_before_exit(move || {
             // The relaunched app gives omp a longer startup grace period.
             grace::mark_update_restart(&exit_app);
+            crate::shortcut::cleanup(&exit_app);
             exit_app.state::<AgentBridge>().stop_all();
             exit_app.cleanup_before_exit();
         })

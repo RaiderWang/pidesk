@@ -76,7 +76,7 @@ Enforce a disciplined *draft-before-write* workflow for complex tasks:
 
 ### ⚡ Spotlight Quick Bar & System Tray
 Ask questions and solve problems without disrupting your active workflow:
-- **Global Hotkey (`Ctrl+Shift+Space` / `⌘⇧Space`)**: Instant floating overlay with seamless backdrop blur.
+- **Global Hotkey (`Ctrl+Shift+Space` / `⌘⇧Space`, `Ctrl+Alt+Space` on Linux)**: Instant floating overlay with seamless backdrop blur.
 - **Sticky-Bottom Streaming**: AI responses stream in real-time with automatic bottom pinning (pauses smoothly if you scroll up).
 - **Screen Context Auto-Capture**: Toggle the camera button to send full-screen or cropped screenshots along with your question.
 - **Session Routing**: Press `Enter` to ask follow-up questions in the active session, or `Alt+Enter` (macOS `⌥+Enter`) to launch an isolated inquiry. `Shift+Enter` inserts a newline; the input grows up to six lines.

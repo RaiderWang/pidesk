@@ -273,6 +273,19 @@ pub fn get_or_create_overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
             .build()
             .map_err(|e| format!("failed to build overlay window: {e}"))?;
 
+        // GTK3 clears the focused child widget on `hide()`; re-focus the child
+        // webview on re-show so the first keystroke (e.g. Esc) is not swallowed.
+        #[cfg(target_os = "linux")]
+        {
+            let win_clone = win.clone();
+            win.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Focused(true)) {
+                    let webview: &tauri::Webview = win_clone.as_ref();
+                    let _ = webview.set_focus();
+                }
+            });
+        }
+
         #[cfg(target_os = "macos")]
         {
             if let Ok(Some(monitor)) = win.primary_monitor() {
